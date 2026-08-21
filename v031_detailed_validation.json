@@ -1,0 +1,208 @@
+{
+  "v03": {
+    "detailed": {
+      "overall_accuracy": 0.681,
+      "per_action_accuracy": {
+        "WAIT": 1.0,
+        "SEARCH_TEXT": 0.9603960396039604,
+        "SEARCH_ARIA": 0.42790697674418604,
+        "SCROLL": 0.9947916666666666,
+        "REFIND_ELEMENT": 0.041025641025641026
+      },
+      "confusion_matrix": {
+        "WAIT": {
+          "WAIT": 196,
+          "SEARCH_TEXT": 0,
+          "SEARCH_ARIA": 0,
+          "SCROLL": 0,
+          "REFIND_ELEMENT": 0
+        },
+        "SEARCH_TEXT": {
+          "WAIT": 5,
+          "SEARCH_TEXT": 194,
+          "SEARCH_ARIA": 0,
+          "SCROLL": 3,
+          "REFIND_ELEMENT": 0
+        },
+        "SEARCH_ARIA": {
+          "WAIT": 25,
+          "SEARCH_TEXT": 86,
+          "SEARCH_ARIA": 92,
+          "SCROLL": 12,
+          "REFIND_ELEMENT": 0
+        },
+        "SCROLL": {
+          "WAIT": 0,
+          "SEARCH_TEXT": 1,
+          "SEARCH_ARIA": 0,
+          "SCROLL": 191,
+          "REFIND_ELEMENT": 0
+        },
+        "REFIND_ELEMENT": {
+          "WAIT": 44,
+          "SEARCH_TEXT": 70,
+          "SEARCH_ARIA": 58,
+          "SCROLL": 15,
+          "REFIND_ELEMENT": 8
+        }
+      },
+      "action_distribution": {
+        "WAIT": 270,
+        "SEARCH_TEXT": 351,
+        "SEARCH_ARIA": 150,
+        "SCROLL": 221,
+        "REFIND_ELEMENT": 8
+      },
+      "scenario_distribution": {
+        "WAIT": 196,
+        "SEARCH_TEXT": 202,
+        "SEARCH_ARIA": 215,
+        "SCROLL": 192,
+        "REFIND_ELEMENT": 195
+      }
+    },
+    "noise": {
+      "0.0": 0.7,
+      "0.05": 0.693,
+      "0.1": 0.682,
+      "0.15": 0.674,
+      "0.2": 0.659
+    },
+    "ambiguous": {
+      "HIGH_TEXT_ARIA_CONFLICT": 1.0,
+      "SCROLL_WAIT_CONFLICT": 1.0,
+      "PAGE_LOADED_STALE_CONFLICT": 0.16326530612244897,
+      "MEDIUM_ALL_FEATURES": 1.0
+    },
+    "leakage": 2,
+    "calibration": {
+      "ece": 0.3753999999999999,
+      "brier_score": 0.6529054588449384,
+      "confidence_bins": {
+        "0.0-0.2": {
+          "correct": 0,
+          "total": 0
+        },
+        "0.2-0.4": {
+          "correct": 621,
+          "total": 932
+        },
+        "0.4-0.6": {
+          "correct": 68,
+          "total": 68
+        },
+        "0.6-0.8": {
+          "correct": 0,
+          "total": 0
+        },
+        "0.8-1.0": {
+          "correct": 0,
+          "total": 0
+        }
+      }
+    }
+  },
+  "v031": {
+    "detailed": {
+      "overall_accuracy": 0.946,
+      "per_action_accuracy": {
+        "WAIT": 1.0,
+        "SEARCH_TEXT": 0.8514851485148515,
+        "SEARCH_ARIA": 0.9023255813953488,
+        "SCROLL": 0.984375,
+        "REFIND_ELEMENT": 1.0
+      },
+      "confusion_matrix": {
+        "WAIT": {
+          "WAIT": 196,
+          "SEARCH_TEXT": 0,
+          "SEARCH_ARIA": 0,
+          "SCROLL": 0,
+          "REFIND_ELEMENT": 0
+        },
+        "SEARCH_TEXT": {
+          "WAIT": 3,
+          "SEARCH_TEXT": 172,
+          "SEARCH_ARIA": 20,
+          "SCROLL": 5,
+          "REFIND_ELEMENT": 2
+        },
+        "SEARCH_ARIA": {
+          "WAIT": 3,
+          "SEARCH_TEXT": 12,
+          "SEARCH_ARIA": 194,
+          "SCROLL": 4,
+          "REFIND_ELEMENT": 2
+        },
+        "SCROLL": {
+          "WAIT": 0,
+          "SEARCH_TEXT": 2,
+          "SEARCH_ARIA": 1,
+          "SCROLL": 189,
+          "REFIND_ELEMENT": 0
+        },
+        "REFIND_ELEMENT": {
+          "WAIT": 0,
+          "SEARCH_TEXT": 0,
+          "SEARCH_ARIA": 0,
+          "SCROLL": 0,
+          "REFIND_ELEMENT": 195
+        }
+      },
+      "action_distribution": {
+        "WAIT": 202,
+        "SEARCH_TEXT": 186,
+        "SEARCH_ARIA": 215,
+        "SCROLL": 198,
+        "REFIND_ELEMENT": 199
+      },
+      "scenario_distribution": {
+        "WAIT": 196,
+        "SEARCH_TEXT": 202,
+        "SEARCH_ARIA": 215,
+        "SCROLL": 192,
+        "REFIND_ELEMENT": 195
+      }
+    },
+    "noise": {
+      "0.0": 0.944,
+      "0.05": 0.945,
+      "0.1": 0.935,
+      "0.15": 0.921,
+      "0.2": 0.886
+    },
+    "ambiguous": {
+      "HIGH_TEXT_ARIA_CONFLICT": 1.0,
+      "SCROLL_WAIT_CONFLICT": 1.0,
+      "PAGE_LOADED_STALE_CONFLICT": 1.0,
+      "MEDIUM_ALL_FEATURES": 1.0
+    },
+    "leakage": 2,
+    "calibration": {
+      "ece": 0.6282000000000001,
+      "brier_score": 0.5793846037567066,
+      "confidence_bins": {
+        "0.0-0.2": {
+          "correct": 0,
+          "total": 0
+        },
+        "0.2-0.4": {
+          "correct": 861,
+          "total": 916
+        },
+        "0.4-0.6": {
+          "correct": 84,
+          "total": 84
+        },
+        "0.6-0.8": {
+          "correct": 0,
+          "total": 0
+        },
+        "0.8-1.0": {
+          "correct": 0,
+          "total": 0
+        }
+      }
+    }
+  }
+}

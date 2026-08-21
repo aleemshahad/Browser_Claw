@@ -1,0 +1,278 @@
+{
+  "Baseline": {
+    "experiment": "Baseline",
+    "input_size": 8,
+    "final_accuracy": 0.5704,
+    "total_reward": 4936.5,
+    "final_epsilon": 0.049911691230058335,
+    "test_accuracy": 0.659,
+    "test_reward": 0.6115,
+    "confusion_matrix": {
+      "WAIT": {
+        "WAIT": 191,
+        "SEARCH_TEXT": 2,
+        "SEARCH_ARIA": 0,
+        "SCROLL": 2,
+        "REFIND_ELEMENT": 0
+      },
+      "SEARCH_TEXT": {
+        "WAIT": 1,
+        "SEARCH_TEXT": 208,
+        "SEARCH_ARIA": 1,
+        "SCROLL": 1,
+        "REFIND_ELEMENT": 0
+      },
+      "SEARCH_ARIA": {
+        "WAIT": 22,
+        "SEARCH_TEXT": 85,
+        "SEARCH_ARIA": 80,
+        "SCROLL": 10,
+        "REFIND_ELEMENT": 0
+      },
+      "SCROLL": {
+        "WAIT": 0,
+        "SEARCH_TEXT": 1,
+        "SEARCH_ARIA": 0,
+        "SCROLL": 170,
+        "REFIND_ELEMENT": 0
+      },
+      "REFIND_ELEMENT": {
+        "WAIT": 57,
+        "SEARCH_TEXT": 76,
+        "SEARCH_ARIA": 67,
+        "SCROLL": 16,
+        "REFIND_ELEMENT": 10
+      }
+    }
+  },
+  "Experiment A": {
+    "experiment": "Experiment A",
+    "input_size": 9,
+    "final_accuracy": 0.6527,
+    "total_reward": 5681.5,
+    "final_epsilon": 0.049911691230058335,
+    "test_accuracy": 0.779,
+    "test_reward": 0.7395,
+    "confusion_matrix": {
+      "WAIT": {
+        "WAIT": 192,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 2,
+        "SCROLL": 1,
+        "REFIND_ELEMENT": 0
+      },
+      "SEARCH_TEXT": {
+        "WAIT": 31,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 141,
+        "SCROLL": 10,
+        "REFIND_ELEMENT": 29
+      },
+      "SEARCH_ARIA": {
+        "WAIT": 5,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 192,
+        "SCROLL": 0,
+        "REFIND_ELEMENT": 0
+      },
+      "SCROLL": {
+        "WAIT": 0,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 0,
+        "SCROLL": 171,
+        "REFIND_ELEMENT": 0
+      },
+      "REFIND_ELEMENT": {
+        "WAIT": 1,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 1,
+        "SCROLL": 0,
+        "REFIND_ELEMENT": 224
+      }
+    }
+  },
+  "Experiment B": {
+    "experiment": "Experiment B",
+    "input_size": 9,
+    "final_accuracy": 0.6527,
+    "total_reward": 5681.5,
+    "final_epsilon": 0.049911691230058335,
+    "test_accuracy": 0.779,
+    "test_reward": 0.7395,
+    "confusion_matrix": {
+      "WAIT": {
+        "WAIT": 192,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 2,
+        "SCROLL": 1,
+        "REFIND_ELEMENT": 0
+      },
+      "SEARCH_TEXT": {
+        "WAIT": 31,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 141,
+        "SCROLL": 10,
+        "REFIND_ELEMENT": 29
+      },
+      "SEARCH_ARIA": {
+        "WAIT": 5,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 192,
+        "SCROLL": 0,
+        "REFIND_ELEMENT": 0
+      },
+      "SCROLL": {
+        "WAIT": 0,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 0,
+        "SCROLL": 171,
+        "REFIND_ELEMENT": 0
+      },
+      "REFIND_ELEMENT": {
+        "WAIT": 1,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 1,
+        "SCROLL": 0,
+        "REFIND_ELEMENT": 224
+      }
+    }
+  },
+  "Experiment C": {
+    "experiment": "Experiment C",
+    "input_size": 10,
+    "final_accuracy": 0.5098,
+    "total_reward": 4229.5,
+    "final_epsilon": 0.049911691230058335,
+    "test_accuracy": 0.612,
+    "test_reward": 0.5725,
+    "confusion_matrix": {
+      "WAIT": {
+        "WAIT": 191,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 4,
+        "SCROLL": 0,
+        "REFIND_ELEMENT": 0
+      },
+      "SEARCH_TEXT": {
+        "WAIT": 19,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 179,
+        "SCROLL": 0,
+        "REFIND_ELEMENT": 13
+      },
+      "SEARCH_ARIA": {
+        "WAIT": 1,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 196,
+        "SCROLL": 0,
+        "REFIND_ELEMENT": 0
+      },
+      "SCROLL": {
+        "WAIT": 22,
+        "SEARCH_TEXT": 17,
+        "SEARCH_ARIA": 112,
+        "SCROLL": 1,
+        "REFIND_ELEMENT": 19
+      },
+      "REFIND_ELEMENT": {
+        "WAIT": 1,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 1,
+        "SCROLL": 0,
+        "REFIND_ELEMENT": 224
+      }
+    }
+  },
+  "Experiment D": {
+    "experiment": "Experiment D",
+    "input_size": 8,
+    "final_accuracy": 0.6751,
+    "total_reward": 5126.5,
+    "final_epsilon": 0.049911691230058335,
+    "test_accuracy": 0.933,
+    "test_reward": 0.8995,
+    "confusion_matrix": {
+      "WAIT": {
+        "WAIT": 193,
+        "SEARCH_TEXT": 1,
+        "SEARCH_ARIA": 0,
+        "SCROLL": 1,
+        "REFIND_ELEMENT": 0
+      },
+      "SEARCH_TEXT": {
+        "WAIT": 1,
+        "SEARCH_TEXT": 173,
+        "SEARCH_ARIA": 31,
+        "SCROLL": 1,
+        "REFIND_ELEMENT": 5
+      },
+      "SEARCH_ARIA": {
+        "WAIT": 3,
+        "SEARCH_TEXT": 11,
+        "SEARCH_ARIA": 179,
+        "SCROLL": 1,
+        "REFIND_ELEMENT": 3
+      },
+      "SCROLL": {
+        "WAIT": 0,
+        "SEARCH_TEXT": 1,
+        "SEARCH_ARIA": 0,
+        "SCROLL": 170,
+        "REFIND_ELEMENT": 0
+      },
+      "REFIND_ELEMENT": {
+        "WAIT": 3,
+        "SEARCH_TEXT": 2,
+        "SEARCH_ARIA": 3,
+        "SCROLL": 0,
+        "REFIND_ELEMENT": 218
+      }
+    }
+  },
+  "Experiment E": {
+    "experiment": "Experiment E",
+    "input_size": 10,
+    "final_accuracy": 0.5739,
+    "total_reward": 3608.5,
+    "final_epsilon": 0.049911691230058335,
+    "test_accuracy": 0.849,
+    "test_reward": 0.7735,
+    "confusion_matrix": {
+      "WAIT": {
+        "WAIT": 193,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 2,
+        "SCROLL": 0,
+        "REFIND_ELEMENT": 0
+      },
+      "SEARCH_TEXT": {
+        "WAIT": 7,
+        "SEARCH_TEXT": 144,
+        "SEARCH_ARIA": 56,
+        "SCROLL": 0,
+        "REFIND_ELEMENT": 4
+      },
+      "SEARCH_ARIA": {
+        "WAIT": 2,
+        "SEARCH_TEXT": 2,
+        "SEARCH_ARIA": 191,
+        "SCROLL": 0,
+        "REFIND_ELEMENT": 2
+      },
+      "SCROLL": {
+        "WAIT": 13,
+        "SEARCH_TEXT": 14,
+        "SEARCH_ARIA": 35,
+        "SCROLL": 96,
+        "REFIND_ELEMENT": 13
+      },
+      "REFIND_ELEMENT": {
+        "WAIT": 1,
+        "SEARCH_TEXT": 0,
+        "SEARCH_ARIA": 0,
+        "SCROLL": 0,
+        "REFIND_ELEMENT": 225
+      }
+    }
+  }
+}
