@@ -1,0 +1,256 @@
+{
+  "version": "V0.7",
+  "timestamp": "2026-08-30T02:08:16.179179",
+  "validation_gates": {
+    "v06_loads": {
+      "status": "PASS",
+      "detail": "1086 params, inference OK"
+    },
+    "adapter_works": {
+      "status": "PASS",
+      "detail": "Simulated adapter connect/observe/execute/close OK"
+    },
+    "drissionpage_integration": {
+      "status": "PASS",
+      "detail": "DrissionPageAdapter imports and instantiates"
+    },
+    "state_encoder": {
+      "status": "PASS",
+      "detail": "Encodes BrowserState to 13-feature [0,1] vector"
+    },
+    "all_actions_safe": {
+      "status": "PASS",
+      "detail": "All 5 actions executed: ['WAIT', 'SEARCH_TEXT', 'SEARCH_ARIA', 'SCROLL', 'REFIND_ELEMENT']"
+    },
+    "results_observable": {
+      "status": "PASS",
+      "detail": "ExecutionResult has status, timing, details"
+    },
+    "verification_works": {
+      "status": "PASS",
+      "detail": "Verifier returns goal_met and status"
+    },
+    "reward_generated": {
+      "status": "PASS",
+      "detail": "Success reward=0.950"
+    },
+    "multi_step_recovery": {
+      "status": "PASS",
+      "detail": "scenario s7: success=True, steps=8"
+    },
+    "no_infinite_loops": {
+      "status": "PASS",
+      "detail": "All 7 scenarios terminate within 20 steps"
+    },
+    "failures_logged": {
+      "status": "PASS",
+      "detail": "All execution results have status tracking"
+    },
+    "reproducible_state": {
+      "status": "PASS",
+      "detail": "Deterministic state (time-dependent features excluded)"
+    },
+    "brain_independent": {
+      "status": "PASS",
+      "detail": "No browser/website-specific imports in brain module"
+    }
+  },
+  "gate_summary": {
+    "pass": 13,
+    "partial": 0,
+    "fail": 0,
+    "total": 13
+  },
+  "scenario_results": {
+    "s1_element_available": {
+      "success": true,
+      "total_steps": 8,
+      "total_reward": -0.8,
+      "actions_taken": [
+        "SCROLL",
+        "SCROLL",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "SEARCH_TEXT"
+      ]
+    },
+    "s2_element_below_viewport": {
+      "success": true,
+      "total_steps": 1,
+      "total_reward": 0.95,
+      "actions_taken": [
+        "SCROLL"
+      ]
+    },
+    "s3_text_selector_changed": {
+      "success": true,
+      "total_steps": 8,
+      "total_reward": -0.8,
+      "actions_taken": [
+        "SCROLL",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "SEARCH_ARIA"
+      ]
+    },
+    "s4_aria_label_changed": {
+      "success": true,
+      "total_steps": 8,
+      "total_reward": -0.8,
+      "actions_taken": [
+        "SCROLL",
+        "SCROLL",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "SEARCH_TEXT"
+      ]
+    },
+    "s5_stale_element": {
+      "success": false,
+      "total_steps": 20,
+      "total_reward": -5.5,
+      "actions_taken": [
+        "WAIT",
+        "SCROLL",
+        "SCROLL",
+        "SCROLL",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "SEARCH_ARIA",
+        "SCROLL",
+        "SCROLL",
+        "SCROLL",
+        "SCROLL",
+        "SCROLL",
+        "SCROLL",
+        "SCROLL",
+        "SCROLL",
+        "SCROLL",
+        "SCROLL",
+        "SCROLL"
+      ]
+    },
+    "s6_page_loading": {
+      "success": false,
+      "total_steps": 20,
+      "total_reward": -5.1,
+      "actions_taken": [
+        "WAIT",
+        "SCROLL",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA",
+        "SEARCH_ARIA"
+      ]
+    },
+    "s7_multi_step_recovery": {
+      "success": true,
+      "total_steps": 8,
+      "total_reward": 0.0,
+      "actions_taken": [
+        "WAIT",
+        "SCROLL",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "WAIT",
+        "SEARCH_TEXT"
+      ]
+    }
+  },
+  "benchmark_random": {
+    "s1_element_available": {
+      "success_rate": 1.0,
+      "avg_steps": 1.0
+    },
+    "s2_element_below_viewport": {
+      "success_rate": 1.0,
+      "avg_steps": 3.5
+    },
+    "s3_text_selector_changed": {
+      "success_rate": 1.0,
+      "avg_steps": 1.0
+    },
+    "s4_aria_label_changed": {
+      "success_rate": 1.0,
+      "avg_steps": 1.0
+    },
+    "s5_stale_element": {
+      "success_rate": 1.0,
+      "avg_steps": 9.5
+    },
+    "s6_page_loading": {
+      "success_rate": 0.9,
+      "avg_steps": 9.5
+    },
+    "s7_multi_step_recovery": {
+      "success_rate": 0.85,
+      "avg_steps": 14.15
+    }
+  },
+  "benchmark_rule_based": {
+    "s1_element_available": {
+      "success": true,
+      "steps": 1
+    },
+    "s2_element_below_viewport": {
+      "success": true,
+      "steps": 1
+    },
+    "s3_text_selector_changed": {
+      "success": true,
+      "steps": 1
+    },
+    "s4_aria_label_changed": {
+      "success": true,
+      "steps": 1
+    },
+    "s5_stale_element": {
+      "success": false,
+      "steps": 20
+    },
+    "s6_page_loading": {
+      "success": false,
+      "steps": 20
+    },
+    "s7_multi_step_recovery": {
+      "success": true,
+      "steps": 3
+    }
+  },
+  "summary": {
+    "brain_success_rate": 0.7142857142857143,
+    "rule_based_success_rate": 0.7142857142857143,
+    "random_success_rate": 1.0,
+    "brain_avg_steps": 10.428571428571429,
+    "brain_avg_latency_ms": 0.03551500001100155,
+    "brain_total_inferences": 82
+  }
+}

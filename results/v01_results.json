@@ -1,0 +1,59 @@
+{
+  "version": "V0.1",
+  "timestamp": "2026-08-23T16:32:22.666263",
+  "seed": 42,
+  "n_train": 500,
+  "n_test": 200,
+  "n_features": 8,
+  "n_actions": 5,
+  "action_names": [
+    "WAIT",
+    "SEARCH_TEXT",
+    "SEARCH_ARIA",
+    "SCROLL",
+    "REFIND_ELEMENT"
+  ],
+  "train_action_distribution": {
+    "WAIT": 147,
+    "SEARCH_TEXT": 101,
+    "SEARCH_ARIA": 104,
+    "SCROLL": 92,
+    "REFIND_ELEMENT": 56
+  },
+  "test_action_distribution": {
+    "WAIT": 75,
+    "SEARCH_TEXT": 42,
+    "SEARCH_ARIA": 32,
+    "SCROLL": 33,
+    "REFIND_ELEMENT": 18
+  },
+  "baseline": {
+    "train_accuracy": 1.0,
+    "test_accuracy": 1.0,
+    "per_action_accuracy": {
+      "WAIT": 1.0,
+      "SEARCH_TEXT": 1.0,
+      "SEARCH_ARIA": 1.0,
+      "SCROLL": 1.0,
+      "REFIND_ELEMENT": 1.0
+    },
+    "prediction_distribution": {
+      "WAIT": 75,
+      "SEARCH_TEXT": 42,
+      "SEARCH_ARIA": 32,
+      "SCROLL": 33,
+      "REFIND_ELEMENT": 18
+    }
+  },
+  "random": {
+    "test_accuracy": 0.21,
+    "per_action_accuracy": {
+      "WAIT": 0.2267,
+      "SEARCH_TEXT": 0.0952,
+      "SEARCH_ARIA": 0.0938,
+      "SCROLL": 0.4242,
+      "REFIND_ELEMENT": 0.2222
+    }
+  },
+  "improvement_over_random": 0.79
+}

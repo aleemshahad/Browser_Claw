@@ -1,0 +1,31 @@
+{
+  "version": "V0.2",
+  "timestamp": "2026-08-23T16:36:30.162706",
+  "test_accuracy": 0.984,
+  "test_loss": 0.0546,
+  "n_test": 500,
+  "n_parameters": 341,
+  "per_action_accuracy": {
+    "WAIT": 1.0,
+    "SEARCH_TEXT": 0.9634,
+    "SEARCH_ARIA": 0.9604,
+    "SCROLL": 0.9896,
+    "REFIND_ELEMENT": 1.0
+  },
+  "per_action_counts": {
+    "WAIT": 163,
+    "SEARCH_TEXT": 82,
+    "SEARCH_ARIA": 101,
+    "SCROLL": 96,
+    "REFIND_ELEMENT": 58
+  },
+  "noise_robustness": {
+    "0.0": 1.0,
+    "0.05": 1.0,
+    "0.1": 0.995,
+    "0.15": 0.985,
+    "0.2": 0.925,
+    "0.3": 0.79
+  },
+  "avg_inference_latency_ms": 0.0149
+}

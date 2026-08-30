@@ -1,0 +1,31 @@
+{
+  "version": "V0.3",
+  "timestamp": "2026-08-23T16:45:38.718287",
+  "seed": 42,
+  "episodes": 1000,
+  "epsilon_start": 1.0,
+  "epsilon_end": 0.05,
+  "epsilon_decay": 0.995,
+  "learning_rate": 0.01,
+  "noise_level": 0.15,
+  "trained_accuracy": 0.522,
+  "random_accuracy": 0.18,
+  "improvement": 0.342,
+  "per_action_accuracy": {
+    "WAIT": 0.9936,
+    "SEARCH_TEXT": 1.0,
+    "SEARCH_ARIA": 0.0,
+    "SCROLL": 0.0105,
+    "REFIND_ELEMENT": 0.0
+  },
+  "prediction_distribution": {
+    "WAIT": 227,
+    "SEARCH_TEXT": 236,
+    "SEARCH_ARIA": 22,
+    "SCROLL": 15,
+    "REFIND_ELEMENT": 0
+  },
+  "final_epsilon": 0.05,
+  "avg_reward_last_50": 0.5,
+  "gate": "PASS"
+}

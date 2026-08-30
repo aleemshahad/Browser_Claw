@@ -1,0 +1,54 @@
+{
+  "version": "V0.5",
+  "gradient_check": "PASS",
+  "max_gradient_error": "4.51e-06",
+  "model_parameters": 1061,
+  "model_json_bytes": 21847,
+  "inference_latency_ms": 0.0077,
+  "mean_success_rate": 0.196,
+  "std_success_rate": 0.005,
+  "v04_baseline": 0.625,
+  "improvement_over_v04": -0.429,
+  "noise_robustness": {
+    "0.0": 0.2,
+    "0.05": 0.2,
+    "0.10": 0.2,
+    "0.15": 0.2,
+    "0.20": 0.19
+  },
+  "gate": "PARTIAL",
+  "seed_results": [
+    {
+      "seed": 42,
+      "success_rate": 0.2
+    },
+    {
+      "seed": 43,
+      "success_rate": 0.19
+    },
+    {
+      "seed": 44,
+      "success_rate": 0.195
+    },
+    {
+      "seed": 45,
+      "success_rate": 0.2
+    },
+    {
+      "seed": 46,
+      "success_rate": 0.2
+    }
+  ],
+  "per_scenario": {
+    "SIMPLE_WAIT": 1.0,
+    "TEXT_SEARCH_SUCCESS": 0.0,
+    "ARIA_SEARCH_SUCCESS": 0.0,
+    "SCROLL_THEN_SEARCH": 0.0,
+    "STALE_THEN_REFIND": 0.0,
+    "TEXT_FAIL_THEN_ARIA": 0.0,
+    "ARIA_FAIL_THEN_SCROLL": 0.0,
+    "MULTI_STEP_RECOVERY": 0.0,
+    "HARD_RECOVERY": 0.0,
+    "TERMINAL_FAILURE": 1.0
+  }
+}

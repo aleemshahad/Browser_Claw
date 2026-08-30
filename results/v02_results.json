@@ -1,0 +1,72 @@
+{
+  "version": "V0.2",
+  "timestamp": "2026-08-23T16:35:56.516388",
+  "seed": 42,
+  "architecture": "8-24-5",
+  "epochs": 500,
+  "learning_rate": 0.01,
+  "batch_size": 32,
+  "noise_level": 0.15,
+  "n_train": 800,
+  "n_test": 200,
+  "n_parameters": 341,
+  "final_train_accuracy": 0.99,
+  "final_test_accuracy": 0.98,
+  "final_train_loss": 0.0525,
+  "final_test_loss": 0.0586,
+  "per_action_accuracy": {
+    "WAIT": 1.0,
+    "SEARCH_TEXT": 0.9667,
+    "SEARCH_ARIA": 0.9091,
+    "SCROLL": 1.0,
+    "REFIND_ELEMENT": 1.0
+  },
+  "train_losses_sample": [
+    1.7463,
+    0.4053,
+    0.1711,
+    0.1117,
+    0.0874,
+    0.0746,
+    0.0668,
+    0.0615,
+    0.0577,
+    0.0548
+  ],
+  "test_losses_sample": [
+    1.6975,
+    0.4089,
+    0.1786,
+    0.1197,
+    0.0954,
+    0.0822,
+    0.074,
+    0.0685,
+    0.0643,
+    0.061
+  ],
+  "train_accuracies_sample": [
+    0.0512,
+    0.9825,
+    0.985,
+    0.9875,
+    0.99,
+    0.99,
+    0.99,
+    0.99,
+    0.99,
+    0.9888
+  ],
+  "test_accuracies_sample": [
+    0.095,
+    0.975,
+    0.98,
+    0.98,
+    0.98,
+    0.98,
+    0.98,
+    0.98,
+    0.98,
+    0.98
+  ]
+}
