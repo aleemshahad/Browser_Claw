@@ -1,18 +1,9 @@
 {
   "rows": [
-    "[s1] PASS steps=1 reward=+0.950 actions=SEARCH_ARIA",
-    "[s2] PASS steps=2 reward=+1.100 actions=SEARCH_TEXT->SCROLL",
-    "[s3] PASS steps=3 reward=+1.050 actions=SEARCH_TEXT->SCROLL->SEARCH_ARIA",
-    "[s4] PASS steps=2 reward=+1.100 actions=SEARCH_TEXT->SCROLL",
-    "[s5] PASS steps=2 reward=+1.100 actions=SEARCH_TEXT->SCROLL",
-    "[s6] PASS steps=7 reward=+1.550 actions=REFIND_ELEMENT->WAIT->SEARCH_TEXT->WAIT->SCROLL->SEARCH_ARIA->REFIND_ELEMENT",
-    "[s7] PASS steps=4 reward=+1.400 actions=WAIT->WAIT->SCROLL->REFIND_ELEMENT",
-    "[s8] PASS steps=2 reward=+1.100 actions=SEARCH_TEXT->SCROLL",
-    "[s9] PASS steps=2 reward=+1.100 actions=SCROLL->REFIND_ELEMENT",
-    "[s10] PASS steps=2 reward=+1.100 actions=SCROLL->REFIND_ELEMENT"
+    "[s1] PASS steps=1 reward=+0.950 actions=SEARCH_TEXT"
   ],
-  "solved": 10,
-  "total": 10,
+  "solved": 1,
+  "total": 1,
   "results": [
     {
       "task_id": "s1",
@@ -21,250 +12,26 @@
       "outcome": "SUCCESS",
       "total_steps": 1,
       "total_reward": 0.95,
-      "final_action": "SEARCH_ARIA",
+      "final_action": "SEARCH_TEXT",
       "failure_kind": "",
       "avg_latency_ms": {
-        "observe": 100.4768,
-        "encode": 0.2456,
-        "decide": 181.7268,
-        "execute": 34.7926,
-        "verify": 79.9496,
-        "goal_check": 0.0056
+        "observe": 3217.4291,
+        "encode": 139.9145,
+        "decide": 0.0706,
+        "execute": 1444.5862,
+        "verify": 12.9178,
+        "goal_check": 0.0036
       },
-      "episode_latency_ms": 438.636,
-      "browser_startup_ms": 8305.208,
+      "episode_latency_ms": 5679.767,
+      "browser_startup_ms": 40712.592,
       "action_sequence": [
-        "SEARCH_ARIA"
-      ]
-    },
-    {
-      "task_id": "s2",
-      "mission_name": "Below Viewport",
-      "success": true,
-      "outcome": "SUCCESS",
-      "total_steps": 2,
-      "total_reward": 1.1,
-      "final_action": "SCROLL",
-      "failure_kind": "element_hidden",
-      "avg_latency_ms": {
-        "observe": 57.3687,
-        "encode": 0.1778,
-        "decide": 0.2247,
-        "execute": 198.7775,
-        "verify": 30.5714,
-        "goal_check": 0.0039
-      },
-      "episode_latency_ms": 650.105,
-      "browser_startup_ms": 8305.208,
-      "action_sequence": [
-        "SEARCH_TEXT",
-        "SCROLL"
-      ]
-    },
-    {
-      "task_id": "s3",
-      "mission_name": "Text Selector Changed",
-      "success": true,
-      "outcome": "SUCCESS",
-      "total_steps": 3,
-      "total_reward": 1.05,
-      "final_action": "SEARCH_ARIA",
-      "failure_kind": "element_hidden",
-      "avg_latency_ms": {
-        "observe": 28.4758,
-        "encode": 0.1783,
-        "decide": 0.2206,
-        "execute": 10088.5398,
-        "verify": 26.2403,
-        "goal_check": 0.0021
-      },
-      "episode_latency_ms": 30538.867,
-      "browser_startup_ms": 8305.208,
-      "action_sequence": [
-        "SEARCH_TEXT",
-        "SCROLL",
-        "SEARCH_ARIA"
-      ]
-    },
-    {
-      "task_id": "s4",
-      "mission_name": "ARIA Label Changed",
-      "success": true,
-      "outcome": "SUCCESS",
-      "total_steps": 2,
-      "total_reward": 1.1,
-      "final_action": "SCROLL",
-      "failure_kind": "element_hidden",
-      "avg_latency_ms": {
-        "observe": 95.7035,
-        "encode": 0.1969,
-        "decide": 0.242,
-        "execute": 213.3572,
-        "verify": 67.3908,
-        "goal_check": 0.0027
-      },
-      "episode_latency_ms": 834.508,
-      "browser_startup_ms": 8305.208,
-      "action_sequence": [
-        "SEARCH_TEXT",
-        "SCROLL"
-      ]
-    },
-    {
-      "task_id": "s5",
-      "mission_name": "Stale Element",
-      "success": true,
-      "outcome": "SUCCESS",
-      "total_steps": 2,
-      "total_reward": 1.1,
-      "final_action": "SCROLL",
-      "failure_kind": "element_hidden",
-      "avg_latency_ms": {
-        "observe": 30.2762,
-        "encode": 0.2033,
-        "decide": 4.3981,
-        "execute": 156.9965,
-        "verify": 20.4949,
-        "goal_check": 0.0026
-      },
-      "episode_latency_ms": 440.173,
-      "browser_startup_ms": 8305.208,
-      "action_sequence": [
-        "SEARCH_TEXT",
-        "SCROLL"
-      ]
-    },
-    {
-      "task_id": "s6",
-      "mission_name": "Page Loading",
-      "success": true,
-      "outcome": "SUCCESS",
-      "total_steps": 7,
-      "total_reward": 1.55,
-      "final_action": "REFIND_ELEMENT",
-      "failure_kind": "page_loading",
-      "avg_latency_ms": {
-        "observe": 21.9775,
-        "encode": 0.6393,
-        "decide": 0.8316,
-        "execute": 620.6627,
-        "verify": 32.6397,
-        "goal_check": 0.0024
-      },
-      "episode_latency_ms": 4782.424,
-      "browser_startup_ms": 8305.208,
-      "action_sequence": [
-        "REFIND_ELEMENT",
-        "WAIT",
-        "SEARCH_TEXT",
-        "WAIT",
-        "SCROLL",
-        "SEARCH_ARIA",
-        "REFIND_ELEMENT"
-      ]
-    },
-    {
-      "task_id": "s7",
-      "mission_name": "Multi-Step Recovery",
-      "success": true,
-      "outcome": "SUCCESS",
-      "total_steps": 4,
-      "total_reward": 1.4,
-      "final_action": "REFIND_ELEMENT",
-      "failure_kind": "page_loading",
-      "avg_latency_ms": {
-        "observe": 22.2574,
-        "encode": 0.1707,
-        "decide": 0.2229,
-        "execute": 1071.5037,
-        "verify": 41.0468,
-        "goal_check": 0.0022
-      },
-      "episode_latency_ms": 4578.091,
-      "browser_startup_ms": 8305.208,
-      "action_sequence": [
-        "WAIT",
-        "WAIT",
-        "SCROLL",
-        "REFIND_ELEMENT"
-      ]
-    },
-    {
-      "task_id": "s8",
-      "mission_name": "Multiple Candidates",
-      "success": true,
-      "outcome": "SUCCESS",
-      "total_steps": 2,
-      "total_reward": 1.1,
-      "final_action": "SCROLL",
-      "failure_kind": "element_hidden",
-      "avg_latency_ms": {
-        "observe": 58.274,
-        "encode": 6.7296,
-        "decide": 0.2479,
-        "execute": 177.672,
-        "verify": 27.0601,
-        "goal_check": 0.0038
-      },
-      "episode_latency_ms": 588.413,
-      "browser_startup_ms": 8305.208,
-      "action_sequence": [
-        "SEARCH_TEXT",
-        "SCROLL"
-      ]
-    },
-    {
-      "task_id": "s9",
-      "mission_name": "Element Temporarily Unavailable",
-      "success": true,
-      "outcome": "SUCCESS",
-      "total_steps": 2,
-      "total_reward": 1.1,
-      "final_action": "REFIND_ELEMENT",
-      "failure_kind": "none",
-      "avg_latency_ms": {
-        "observe": 34.3169,
-        "encode": 0.1755,
-        "decide": 0.2392,
-        "execute": 864.3255,
-        "verify": 55.3898,
-        "goal_check": 0.0023
-      },
-      "episode_latency_ms": 1972.02,
-      "browser_startup_ms": 8305.208,
-      "action_sequence": [
-        "SCROLL",
-        "REFIND_ELEMENT"
-      ]
-    },
-    {
-      "task_id": "s10",
-      "mission_name": "DOM Mutation",
-      "success": true,
-      "outcome": "SUCCESS",
-      "total_steps": 2,
-      "total_reward": 1.1,
-      "final_action": "REFIND_ELEMENT",
-      "failure_kind": "none",
-      "avg_latency_ms": {
-        "observe": 26.3017,
-        "encode": 0.1951,
-        "decide": 0.2321,
-        "execute": 869.7189,
-        "verify": 27.9585,
-        "goal_check": 0.0023
-      },
-      "episode_latency_ms": 1903.373,
-      "browser_startup_ms": 8305.208,
-      "action_sequence": [
-        "SCROLL",
-        "REFIND_ELEMENT"
+        "SEARCH_TEXT"
       ]
     }
   ],
-  "browser_startup_ms": 8305.2,
-  "run_ts": "20260912_071121",
-  "policy": "brain",
-  "model": "models\\nexus_brain_v08.json",
-  "n_parameters": 1086
+  "browser_startup_ms": 40712.6,
+  "run_ts": "20260917_235732",
+  "policy": "rule_based",
+  "model": "rule-based (v07/policies/rule_based.py)",
+  "n_parameters": 0
 }

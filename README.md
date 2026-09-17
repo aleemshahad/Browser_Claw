@@ -98,6 +98,23 @@ Useful training options include:
 
 Training decision logs are saved under `results/decisions/`. See [reports/V08_DESIGN.md](reports/V08_DESIGN.md) for the locked architecture, hyperparameters, validation history, and model format.
 
+### Optional Groq Training Supervisor
+
+The DQN performs the actual local weight updates. An optional Groq module can
+review metrics at each evaluation checkpoint and save structured feedback to
+`results/groq_feedback.jsonl`:
+
+PowerShell:
+
+```powershell
+$env:GROQ_API_KEY = "your-key"
+python v08/train_real_dqn.py --episodes 200 --eval-every 50 --groq-feedback --windowed
+```
+
+The API key is read only from the environment and is never written to the
+repository. Groq feedback supervises experiments; it cannot declare a mission
+successful or bypass the browser goal verifier.
+
 ## Test Suite
 
 Run the V0.7 validation suite:

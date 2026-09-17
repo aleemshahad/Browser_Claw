@@ -25,6 +25,10 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from v07.environment.real_browser_environment import RealBrowserEnvironment
 
 # Make the repo importable regardless of CWD
 BASE = Path(__file__).resolve().parent

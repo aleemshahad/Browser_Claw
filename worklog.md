@@ -70,3 +70,30 @@ Stage Summary:
 - All gradient checks pass across V0.2 and V0.5
 - No feature leakage detected in any version
 --- Phase 8 complete ---
+
+--- Phase 9 -- Groq Training Supervisor ---
+
+Task:
+Add an optional Groq AI feedback module to the real-browser training system.
+
+Implemented:
+- Added `v08/groq_advisor.py` for structured Groq review at evaluation checkpoints.
+- Added `--groq-feedback` and `--groq-model` to `v08/train_real_dqn.py`.
+- Added `groq>=0.9` to `requirements.txt`.
+- Groq reads `GROQ_API_KEY` from the environment; no secret is stored in the repository.
+- Feedback is written to `results/groq_feedback.jsonl`.
+- The local DQN remains responsible for weight updates; Groq only supervises metrics and suggests experiments.
+- Groq is not allowed to bypass the browser goal verifier or declare an unverified mission successful.
+- Added README instructions for PowerShell setup and execution.
+
+Usage:
+```powershell
+$env:GROQ_API_KEY = "your-key"
+python v08/train_real_dqn.py --episodes 200 --eval-every 50 --groq-feedback --windowed
+```
+
+Validation:
+- `v08/groq_advisor.py` and `v08/train_real_dqn.py` compile successfully.
+- Training CLI exposes `--groq-feedback` and `--groq-model`.
+- Generated browser reports and Python caches were removed after testing.
+- Real public-site evaluation remains separate from training. The current frozen brain is not guaranteed to generalize to arbitrary websites; only verified mission outcomes count as success.

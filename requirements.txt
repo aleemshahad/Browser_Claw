@@ -3,3 +3,5 @@
 numpy>=1.21.0
 # V0.7 real-browser control (DrissionPage + Chrome/Edge)
 DrissionPage>=4.1
+# Optional Groq training supervisor
+groq>=0.9

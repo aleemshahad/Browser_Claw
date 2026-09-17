@@ -218,6 +218,9 @@ def main(argv=None):
                     help="warm-start weights (default: frozen nexus_brain_v06.json)")
     ap.add_argument("--out", default=str(BASE / "models" / "nexus_brain_v08.json"))
     ap.add_argument("--windowed", action="store_true")
+    ap.add_argument("--groq-feedback", action="store_true",
+                    help="ask Groq to review metrics at evaluation checkpoints")
+    ap.add_argument("--groq-model", default="llama-3.1-8b-instant")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
 
@@ -233,6 +236,12 @@ def main(argv=None):
                          buffer_size=args.buffer, tuf=args.tuf, seed=args.seed,
                          from_model=args.from_model)
     brain = TrainingBrain(trainer.online, seed=args.seed, epsilon=args.epsilon_start)
+
+    advisor = None
+    if args.groq_feedback:
+        from v08.groq_advisor import GroqTrainingAdvisor
+        advisor = GroqTrainingAdvisor(
+            BASE / "results" / "groq_feedback.jsonl", args.groq_model)
 
     manager = BrowserManager(headless=not args.windowed, timeout_sec=8.0)
     print("== V0.8 | starting real browser for ONLINE TRAINING ==")
@@ -277,6 +286,21 @@ def main(argv=None):
                 acc, total = eval_all(env, brain, missions)
                 print(f"  --> EVAL {ep}: {acc}/{total} solved "
                       f"(eps={epsilon:.3f})")
+                if advisor:
+                    metrics = {
+                        "episode": ep,
+                        "eval_solved": acc,
+                        "eval_total": total,
+                        "epsilon": epsilon,
+                        "recent_reward": float(np.mean(ep_rewards[-10:])),
+                        "recent_success_rate": float(np.mean(ep_success[-10:])),
+                        "updates": trainer.update_count,
+                    }
+                    try:
+                        advice = advisor.review(metrics)
+                        print(f"  --> GROQ: {advice.get('diagnosis', '')}")
+                    except Exception as exc:
+                        print(f"  !! Groq feedback unavailable: {exc}")
                 if acc / total > best_acc:
                     best_acc = acc / total
                 trainer.save(args.out, ep, epsilon, best_acc=best_acc)
