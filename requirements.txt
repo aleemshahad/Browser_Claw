@@ -1,3 +1,5 @@
 # NEXUS Tiny AI Automation Brain
 # Minimal dependencies - CPU-first, scratch-built
 numpy>=1.21.0
+# V0.7 real-browser control (DrissionPage + Chrome/Edge)
+DrissionPage>=4.1

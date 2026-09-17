@@ -1,6 +1,6 @@
 {
   "version": "V0.7",
-  "timestamp": "2026-08-30T02:08:16.179179",
+  "timestamp": "2026-09-08T05:40:38.332667",
   "validation_gates": {
     "v06_loads": {
       "status": "PASS",
@@ -250,7 +250,7 @@
     "rule_based_success_rate": 0.7142857142857143,
     "random_success_rate": 1.0,
     "brain_avg_steps": 10.428571428571429,
-    "brain_avg_latency_ms": 0.03551500001100155,
+    "brain_avg_latency_ms": 0.14225121953043016,
     "brain_total_inferences": 82
   }
 }

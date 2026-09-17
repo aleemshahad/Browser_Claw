@@ -27,6 +27,8 @@ from .adapter import (
 
 logger = logging.getLogger('nexus.v07.browser')
 
+_AUTOMATION_PORT = 9338
+
 # V0.6 action indices
 WAIT = 0
 SEARCH_TEXT = 1
@@ -35,6 +37,12 @@ SCROLL = 3
 REFIND_ELEMENT = 4
 
 ACTION_NAMES = ["WAIT", "SEARCH_TEXT", "SEARCH_ARIA", "SCROLL", "REFIND_ELEMENT"]
+
+# The generic interactive-element universe. Must match the detector's candidate
+# selector (v07/browser/element_detector.py) exactly: the adapter's coarse
+# element checks and the detector's evidence scan observe the SAME candidate
+# set. Target-specific evidence always comes from ElementDetector.scan().
+_CANDIDATE_SELECTOR = 'button, a, input, select, textarea, [role="button"]'
 
 
 class DrissionPageAdapter(BrowserAdapter):
@@ -62,7 +70,11 @@ class DrissionPageAdapter(BrowserAdapter):
         self._found_element = None
 
     def connect(self) -> bool:
-        """Connect to Chromium via DrissionPage."""
+        """Connect to Chromium via DrissionPage.
+
+        A fixed, isolated local port is ALWAYS used so a headless instance can
+        never silently attach to an existing debugging session on port 9222.
+        """
         try:
             from DrissionPage import ChromiumPage, ChromiumOptions
 
@@ -72,7 +84,7 @@ class DrissionPageAdapter(BrowserAdapter):
             if self.browser_path:
                 co.set_browser_path(self.browser_path)
             co.set_timeouts(self.timeout_sec)
-            # Auto-detect browser if no path specified
+            co.set_local_port(_AUTOMATION_PORT)
             self._page = ChromiumPage(co)
             self._connected = True
             self._start_time = time.time()
@@ -82,6 +94,19 @@ class DrissionPageAdapter(BrowserAdapter):
             logger.error("Failed to connect to Chromium: %s", e)
             self._connected = False
             return False
+
+    def attach_page(self, page) -> bool:
+        """Attach an already-launched ChromiumPage (used by BrowserManager)."""
+        self._page = page
+        self._connected = True
+        self._start_time = time.time()
+        logger.info("Attached to existing ChromiumPage")
+        return True
+
+    @property
+    def page(self):
+        """Expose the raw DrissionPage ChromiumPage (may be None)."""
+        return self._page
 
     def navigate(self, url: str) -> bool:
         """Navigate to a URL."""
@@ -417,6 +442,13 @@ class DrissionPageAdapter(BrowserAdapter):
         """Re-find element after stale error (refresh DOM reference)."""
         self._retry_count += 1
         self._stale_error_flag = False
+        # A successful re-find resets the stale/mutation flags on the page so
+        # the next detector scan reports a clean DOM.
+        try:
+            self._page.run_js("window.__nexus_stale=false;"
+                              "window.__nexus_page_changed=false;")
+        except Exception:
+            pass
 
         try:
             # Force a fresh DOM query
@@ -476,41 +508,48 @@ class DrissionPageAdapter(BrowserAdapter):
         return False
 
     def _check_element_visibility(self) -> bool:
-        """Check if target element is visible in viewport."""
+        """Check if a generic interactive candidate is visible in the viewport.
+
+        Conservative coarse check over the shared candidate set; fine-grained
+        per-target evidence is produced by ElementDetector.scan().
+        """
         try:
             result = self._page.run_js(
-                'var els = document.querySelectorAll("*[data-nexus-target]"); '
+                'var sel = %r; '
+                'var els = document.querySelectorAll(sel); '
                 'for (var i = 0; i < els.length; i++) { '
                 '  var r = els[i].getBoundingClientRect(); '
                 '  if (r.top >= 0 && r.left >= 0 && '
                 '      r.bottom <= window.innerHeight && '
                 '      r.right <= window.innerWidth) { '
-                '    return true; } } return false;'
+                '    return true; } } return false;' % _CANDIDATE_SELECTOR
             )
             return bool(result)
         except Exception:
             return False
 
     def _check_clickable(self) -> bool:
-        """Check if target element is clickable."""
+        """Check if the first generic interactive candidate is clickable."""
         try:
             result = self._page.run_js(
-                'var els = document.querySelectorAll("*[data-nexus-target]"); '
+                'var sel = %r; '
+                'var els = document.querySelectorAll(sel); '
                 'if (els.length === 0) return false; '
                 'var el = els[0]; '
                 'return el.offsetParent !== null && '
                 '  getComputedStyle(el).pointerEvents !== "none" && '
-                '  el.disabled !== true;'
+                '  el.disabled !== true;' % _CANDIDATE_SELECTOR
             )
             return bool(result)
         except Exception:
             return False
 
     def _count_matching_elements(self) -> int:
-        """Count elements matching the target text/aria."""
+        """Count generic interactive candidates in the DOM."""
         try:
             result = self._page.run_js(
-                'return document.querySelectorAll("*[data-nexus-target]").length;'
+                'var sel = %r; '
+                'return document.querySelectorAll(sel).length;' % _CANDIDATE_SELECTOR
             )
             return int(result) if result else 0
         except Exception:

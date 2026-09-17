@@ -44,14 +44,14 @@ from v07.brain.v06.loader import (
     ACTION_NAMES, NUM_FEATURES, WAIT, SEARCH_TEXT,
     SEARCH_ARIA, SCROLL, REFIND_ELEMENT
 )
-from v07.browser.observer import StateEncoder
-from v07.browser.verifier import ResultVerifier
-from v07.browser.executor import ActionExecutor
-from v07.browser.adapter import ActionContext
+from v07.brain.state_encoder import StateEncoder
+from v07.browser.adapter import ActionContext, VerificationResult, VerificationStatus
 from v07.environment.browser_test_environment import (
     SimulatedBrowserAdapter, SCENARIOS
 )
+from v07.evaluation.state_bridge import evidence_from_browser_state
 from v07.learning.reward import RealBrowserReward
+from v07.mission.planner import Planner
 
 # Setup logging
 logging.basicConfig(
@@ -77,20 +77,26 @@ def run_single_scenario(brain: V06Brain, scenario_name: str,
                         verbose: bool = True) -> dict:
     """Run the brain on a single simulated scenario.
 
+    Uses the production encoding path (v07.brain.state_encoder) and the
+    production goal semantics (v07.mission.planner.goal_met) so benchmark
+    numbers mean the same thing as a real environment run.
+
     Returns:
         dict with success, steps, actions, q_values, rewards
     """
     adapter = SimulatedBrowserAdapter(seed=42)
     adapter.connect()
     context = adapter.setup_scenario(scenario_name)
-    verifier = ResultVerifier()
-    executor = ActionExecutor(brain, adapter, verifier, max_steps=MAX_STEPS)
+    planner = Planner()
     reward_fn = RealBrowserReward()
     encoder = StateEncoder()
+    search_succeeded = False
+    refind_succeeded = False
 
     # Get initial state
     browser_state = adapter.observe_state()
-    state = encoder.encode(browser_state, context)
+    evidence = evidence_from_browser_state(browser_state, context)
+    state = encoder.encode(browser_state, evidence, context)
 
     if verbose:
         logger.info("\n=== Scenario: %s ===", scenario_name)
@@ -121,22 +127,36 @@ def run_single_scenario(brain: V06Brain, scenario_name: str,
                         action_name, exec_result.status.value,
                         exec_result.execution_time_ms)
 
-        # Observe new state
-        new_browser_state = adapter.observe_state()
-        new_state = encoder.encode(new_browser_state, context)
+        # A search/recovery only "happened" if the browser actually found it.
+        if exec_result.status.value == "success":
+            if action == SEARCH_TEXT or action == SEARCH_ARIA:
+                search_succeeded = True
+            elif action == REFIND_ELEMENT:
+                refind_succeeded = True
 
-        # Verify
-        verif_result = verifier.verify(action, exec_result, new_browser_state, context)
+        # Observe new state + evaluate with the production path
+        new_browser_state = adapter.observe_state()
+        new_evidence = evidence_from_browser_state(new_browser_state, context)
+        new_state = encoder.encode(new_browser_state, new_evidence, context)
+
+        discovery = search_succeeded or refind_succeeded
+        goal_met = planner.goal_met(context, new_evidence, discovery)
+        verification = VerificationResult(
+            status=VerificationStatus.GOAL_ACHIEVED if goal_met
+            else VerificationStatus.PARTIAL_PROGRESS,
+            goal_met=goal_met,
+            details={"reason": planner.goal_reason(
+                context, new_evidence, discovery)},
+        )
         if verbose:
-            logger.info("[VERIFY] goal_met=%s (%s)",
-                        verif_result.goal_met, verif_result.status.value)
+            logger.info("[VERIFY] goal_met=%s (%s)", goal_met, verification.status.value)
 
         # Reward
-        is_terminal = (verif_result.goal_met or step >= MAX_STEPS - 1)
+        is_terminal = (goal_met or step >= MAX_STEPS - 1)
         reward = reward_fn.compute(
-            exec_result, verif_result,
+            exec_result, verification,
             is_terminal=is_terminal,
-            task_success=verif_result.goal_met,
+            task_success=goal_met,
             step_number=step,
             max_steps=MAX_STEPS
         )
@@ -152,11 +172,11 @@ def run_single_scenario(brain: V06Brain, scenario_name: str,
             'action_name': action_name,
             'q_values': q_values,
             'exec_status': exec_result.status.value,
-            'goal_met': verif_result.goal_met,
+            'goal_met': goal_met,
             'reward': round(reward, 4),
         })
 
-        if verif_result.goal_met:
+        if goal_met:
             success = True
             if verbose:
                 logger.info("[SUCCESS] Goal achieved in %d steps", step + 1)
@@ -179,6 +199,7 @@ def run_random_policy(scenario_name: str, n_runs: int = 20,
                       seed: int = 999) -> dict:
     """Run a random policy for comparison."""
     rng = np.random.RandomState(seed)
+    planner = Planner()
     successes = 0
     total_steps = []
 
@@ -186,13 +207,22 @@ def run_random_policy(scenario_name: str, n_runs: int = 20,
         adapter = SimulatedBrowserAdapter(seed=rng.randint(10000))
         adapter.connect()
         context = adapter.setup_scenario(scenario_name)
+        search_succeeded = False
+        refind_succeeded = False
 
         success = False
         for step in range(MAX_STEPS):
             action = rng.randint(0, 5)
             result = adapter.execute_action(action, context)
-            verif = adapter.verify_result(context)
-            if verif.goal_met:
+            if result.status.value == "success":
+                if action in (SEARCH_TEXT, SEARCH_ARIA):
+                    search_succeeded = True
+                elif action == REFIND_ELEMENT:
+                    refind_succeeded = True
+            state = adapter.observe_state()
+            evidence = evidence_from_browser_state(state, context)
+            if planner.goal_met(context, evidence,
+                                search_succeeded or refind_succeeded):
                 success = True
                 total_steps.append(step + 1)
                 break
@@ -222,10 +252,14 @@ def run_rule_based_policy(scenario_name: str) -> dict:
     adapter.connect()
     context = adapter.setup_scenario(scenario_name)
     encoder = StateEncoder()
+    planner = Planner()
+    search_succeeded = False
+    refind_succeeded = False
 
     for step in range(MAX_STEPS):
         state = adapter.observe_state()
-        vec = encoder.encode(state, context)
+        evidence = evidence_from_browser_state(state, context)
+        vec = encoder.encode(state, evidence, context)
 
         # Rule-based decision
         if vec[2] < 0.5:       # page not loaded
@@ -240,8 +274,15 @@ def run_rule_based_policy(scenario_name: str) -> dict:
             action = SEARCH_TEXT
 
         result = adapter.execute_action(action, context)
-        verif = adapter.verify_result(context)
-        if verif.goal_met:
+        if result.status.value == "success":
+            if action in (SEARCH_TEXT, SEARCH_ARIA):
+                search_succeeded = True
+            elif action == REFIND_ELEMENT:
+                refind_succeeded = True
+        state = adapter.observe_state()
+        evidence = evidence_from_browser_state(state, context)
+        if planner.goal_met(context, evidence,
+                            search_succeeded or refind_succeeded):
             adapter.close()
             return {'success': True, 'steps': step + 1}
 
@@ -291,18 +332,18 @@ def run_validation_gates(brain: V06Brain) -> dict:
     except Exception as e:
         gates['drissionpage_integration'] = {'status': 'FAIL', 'detail': str(e)}
 
-    # Gate 4: State encoder works
+    # Gate 4: State encoder works (production encoder + evidence bridge)
     try:
-        from v07.browser.observer import StateEncoder
         from v07.browser.adapter import BrowserState
         encoder = StateEncoder()
         bs = BrowserState(page_loaded=True, element_visible=True)
-        vec = encoder.encode(bs, ActionContext(target_text='test'))
+        ev = evidence_from_browser_state(bs, ActionContext(target_text='test'))
+        vec = encoder.encode(bs, ev, ActionContext(target_text='test'))
         assert vec.shape == (13,), f"Wrong shape: {vec.shape}"
         assert np.all(vec >= 0) and np.all(vec <= 1), "Values outside [0,1]"
-        descs = encoder.feature_descriptions()
+        descs = encoder.describe(vec)
         assert len(descs) == 13
-        gates['state_encoder'] = {'status': 'PASS', 'detail': 'Encodes BrowserState to 13-feature [0,1] vector'}
+        gates['state_encoder'] = {'status': 'PASS', 'detail': 'Production encoder emits 13-feature [0,1] vector'}
     except Exception as e:
         gates['state_encoder'] = {'status': 'FAIL', 'detail': str(e)}
 
@@ -336,29 +377,28 @@ def run_validation_gates(brain: V06Brain) -> dict:
     except Exception as e:
         gates['results_observable'] = {'status': 'FAIL', 'detail': str(e)}
 
-    # Gate 7: Verification works
+    # Gate 7: Verification works (production planner + evidence bridge)
     try:
-        from v07.browser.adapter import ExecutionResult, ActionResult, VerificationStatus
         adapter = SimulatedBrowserAdapter(seed=42)
         adapter.connect()
         context = adapter.setup_scenario('s1_element_available')
-        verifier = ResultVerifier()
         result = adapter.execute_action(SEARCH_TEXT, context)
         state = adapter.observe_state()
-        verif = verifier.verify(SEARCH_TEXT, result, state, context)
-        assert hasattr(verif, 'goal_met'), "No goal_met attribute"
-        assert hasattr(verif, 'status'), "No status attribute"
-        stats = verifier.get_statistics()
-        assert 'total' in stats
+        evidence = evidence_from_browser_state(state, context)
+        planner = Planner()
+        goal = planner.goal_met(context, evidence, discovery_occurred=True)
+        reason = planner.goal_reason(context, evidence, discovery_occurred=True)
+        assert isinstance(goal, bool), "goal_met must be a bool"
+        assert isinstance(reason, str), "goal_reason must be a string"
         adapter.close()
-        gates['verification_works'] = {'status': 'PASS', 'detail': 'Verifier returns goal_met and status'}
+        gates['verification_works'] = {'status': 'PASS',
+                                        'detail': 'Planner goal_met + goal_reason return typed verdicts'}
     except Exception as e:
         gates['verification_works'] = {'status': 'FAIL', 'detail': str(e)}
 
     # Gate 8: Reward is generated
     try:
         from v07.browser.adapter import ExecutionResult, ActionResult
-        from v07.browser.verifier import VerificationResult, VerificationStatus
         reward_fn = RealBrowserReward()
         exec_r = ExecutionResult(action=SEARCH_TEXT, status=ActionResult.SUCCESS)
         verif_r = VerificationResult(status=VerificationStatus.GOAL_ACHIEVED, goal_met=True)
@@ -419,7 +459,8 @@ def run_validation_gates(brain: V06Brain) -> dict:
             context = adapter.setup_scenario('s1_element_available')
             state = adapter.observe_state()
             encoder = StateEncoder()
-            vec = encoder.encode(state, context)
+            ev = evidence_from_browser_state(state, context)
+            vec = encoder.encode(state, ev, context)
             # Zero out time-dependent features for comparison
             vec_check = vec.copy()
             vec_check[10] = 0.0  # time_elapsed

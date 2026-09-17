@@ -18,6 +18,8 @@ The reward is designed to be sparse-positive, dense-negative.
 The brain should learn to achieve goals quickly and efficiently.
 """
 
+from typing import Dict
+
 from ..browser.adapter import ExecutionResult, VerificationResult, ActionResult, VerificationStatus
 
 WAIT = 0
@@ -114,6 +116,50 @@ class RealBrowserReward:
                 reward += PENALTY_ABORT
 
         return reward
+
+    def breakdown(self,
+                  execution_result: ExecutionResult,
+                  verification_result: VerificationResult,
+                  is_terminal: bool = False,
+                  task_success: bool = False,
+                  step_number: int = 0,
+                  max_steps: int = 20) -> Dict[str, float]:
+        """Per-component explanation of compute().
+
+        The returned parts ALWAYS sum to the value compute() returns, so the
+        decision log's reward_breakdown field is auditable against the actual
+        reward (this was previously broken: task success reported +1.0 with a
+        zeroed step penalty while the real reward was +0.95).
+        """
+        parts: Dict[str, float] = {"step_penalty": self.step_penalty}
+
+        if task_success and is_terminal:
+            parts["task_complete"] = self.task_complete_reward
+            return parts
+
+        if verification_result.goal_met:
+            parts["goal_achieved"] = self.goal_achieved_reward
+        elif verification_result.status == VerificationStatus.PARTIAL_PROGRESS:
+            parts["progress"] = self.progress_reward
+
+        if execution_result.status == ActionResult.SUCCESS:
+            if not verification_result.goal_met:
+                if step_number > 3:
+                    parts["unnecessary"] = PENALTY_UNNECESSARY
+        elif execution_result.status == ActionResult.FAILURE:
+            parts["failed"] = PENALTY_FAILED
+        elif execution_result.status == ActionResult.TIMEOUT:
+            parts["timeout"] = PENALTY_TIMEOUT
+        elif execution_result.status == ActionResult.ERROR:
+            parts["error"] = PENALTY_ERROR
+
+        if is_terminal and not task_success:
+            if step_number >= max_steps:
+                parts["max_steps"] = PENALTY_MAX_STEPS
+            else:
+                parts["abort"] = PENALTY_ABORT
+
+        return parts
 
     def compute_episode_summary(self, step_rewards: list, task_success: bool,
                                 total_steps: int, max_steps: int) -> dict:
