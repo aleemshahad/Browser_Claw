@@ -31,46 +31,51 @@ python -m pip install -r requirements.txt
 
 `DrissionPage` launches the browser on an isolated automation port (`9338`). It does not attach to a user's debugging session on port `9222`.
 
-## Run The Browser Agent
+## Run The Autonomous Agent
 
-Run the default rule-based policy on the first mission:
+The production entry point is role-driven:
 
 ```bash
 python main.py
 ```
 
-Run every controlled mission:
+The default role is `SOCIAL MEDIA MANAGER`. The first pass safely runs in
+dry-run mode, creates a persistent task queue, and writes a structured report.
+Use `--role` to select a configured role:
 
 ```bash
-python main.py --task all
+python main.py --role "SOCIAL MEDIA MANAGER" --dry-run
 ```
 
-Run selected missions in a visible browser window:
-
-```bash
-python main.py --task s3,s5 --windowed
-```
-
-Run the trained V0.8 brain:
-
-```bash
-python main.py --policy brain --model models/nexus_brain_v08.json --task all
-```
-
-Useful options:
+Operational options are limited to:
 
 ```text
---task         all or a comma-separated list such as s1,s3,s5
---policy       rule or brain
---model        JSON model path used with --policy brain
---windowed     show the browser instead of running headless
---max-steps    maximum steps per mission
---timeout      browser timeout in seconds
---browser-path explicit Chrome/Edge executable path
---quiet        reduce logging
+--config       configuration file
+--role         high-level role name
+--dry-run      plan and persist work without browser actions
+--verbose      detailed runtime output
+--version      print the runtime version
 ```
 
-A successful run exits with code `0` only when every requested mission is solved. The run summary is saved to `results/v07_real_browser.json`; each decision is appended to `results/decisions/` as JSONL.
+Tasks persist in `results/tasks.json`; autonomous reports are written to
+`reports/autonomous/`. Groq is optional: without `GROQ_API_KEY`, the advisor
+uses configured role objectives as a deterministic fallback.
+
+The lower-level controlled browser runner and V0.8 trainer remain available as
+research tools in `v07/` and `v08/`; they are not required for normal startup.
+
+## Skill System
+
+Skills describe reusable capabilities independently of any website. Roles map
+to skills through `skills/roles.py`; the registry stores prerequisites,
+platforms, outputs, evidence requirements, risk level, and success conditions.
+Tasks persist `skill_id`, dependencies, evidence, rewards, retries, and parent
+task relationships in `results/tasks.json`. Browser adapters remain responsible
+for how a skill is executed on a particular platform.
+
+The current safe vertical slice demonstrates the social-media-manager planning
+graph and dry-run execution. Publishing, account changes, and other
+consequential actions remain approval-gated capability work.
 
 ## Train V0.8
 
@@ -96,15 +101,7 @@ Useful training options include:
 --seed          random seed
 ```
 
-Training decision logs are saved under `results/decisions/`. See [reports/V08_DESIGN.md](reports/V08_DESIGN.md) for the locked architecture, hyperparameters, validation history, and model format.
-
-### Optional Groq Training Supervisor
-
-The DQN performs the actual local weight updates. An optional Groq module can
-review metrics at each evaluation checkpoint and save structured feedback to
-`results/groq_feedback.jsonl`:
-
-PowerShell:
+Optional Groq feedback:
 
 ```powershell
 $env:GROQ_API_KEY = "your-key"
@@ -134,7 +131,8 @@ The browser integration tests require a working Chromium installation and may ta
 ## Project Layout
 
 ```text
-main.py                         Single browser-agent entry point
+main.py                         Thin autonomous role-driven entry point
+agent/                          Role, task, planner, runtime, and reporting layers
 config/                         Default configuration
 examples/                       Small usage examples
 models/                         Saved neural-network models

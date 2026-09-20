@@ -1,0 +1,183 @@
+{
+  "role": {
+    "role_id": "social_media_manager",
+    "name": "SOCIAL MEDIA MANAGER",
+    "description": "Professional role: SOCIAL MEDIA MANAGER",
+    "mission": "Advance the role objectives with verified evidence.",
+    "responsibilities": [
+      "content operations",
+      "audience research",
+      "analytics",
+      "reporting"
+    ],
+    "objectives": [
+      "Analyze current social media state",
+      "Build monthly content plan",
+      "Monitor engagement analytics",
+      "Generate performance report"
+    ],
+    "available_skills": [
+      "research_content_topics",
+      "create_content_plan",
+      "create_content_batch",
+      "schedule_social_post",
+      "monitor_engagement",
+      "analyze_social_performance",
+      "generate_social_report"
+    ],
+    "preferred_platforms": [],
+    "capabilities": [
+      "navigate",
+      "observe",
+      "extract data",
+      "report"
+    ],
+    "success_metrics": [
+      "verified evidence for each completed task",
+      "no duplicate scheduled work"
+    ],
+    "constraints": [
+      "never bypass authentication or CAPTCHA",
+      "do not publish without approval"
+    ],
+    "approval_required": [
+      "publishing",
+      "deleting content",
+      "account changes"
+    ],
+    "reporting_requirements": []
+  },
+  "tasks": {
+    "PENDING": 0,
+    "READY": 2,
+    "RUNNING": 0,
+    "BLOCKED": 0,
+    "COMPLETED": 9,
+    "FAILED": 0,
+    "RETRYING": 0,
+    "SKIPPED": 0,
+    "CANCELLED": 0
+  },
+  "metrics": {
+    "tasks_total": 11,
+    "tasks_completed": 9,
+    "tasks_failed": 0,
+    "tasks_blocked": 0,
+    "success_rate": 0.8181818181818182,
+    "retries": 0,
+    "follow_up_tasks": 5
+  },
+  "events": [
+    {
+      "task_id": "social_media_manager-research_content_topics",
+      "status": "COMPLETED",
+      "skill_id": "research_content_topics",
+      "plan": {
+        "task_id": "social_media_manager-research_content_topics",
+        "skill_id": "research_content_topics",
+        "skill": "Research content topics",
+        "objective": "content research",
+        "steps": [
+          "observe current state",
+          "execute capability for: Research content topics",
+          "verify the intended outcome"
+        ],
+        "success_condition": [
+          "sources recorded"
+        ]
+      },
+      "result": "dry-run observation recorded",
+      "reward": 0.1,
+      "follow_up": true
+    },
+    {
+      "task_id": "social_media_manager-create_content_plan",
+      "status": "COMPLETED",
+      "skill_id": "create_content_plan",
+      "plan": {
+        "task_id": "social_media_manager-create_content_plan",
+        "skill_id": "create_content_plan",
+        "skill": "Create content plan",
+        "objective": "content planning",
+        "steps": [
+          "observe current state",
+          "execute capability for: Create content plan",
+          "verify the intended outcome"
+        ],
+        "success_condition": [
+          "plan covers requested period"
+        ]
+      },
+      "result": "dry-run observation recorded",
+      "reward": 0.1,
+      "follow_up": true
+    },
+    {
+      "task_id": "social_media_manager-create_content_batch",
+      "status": "COMPLETED",
+      "skill_id": "create_content_batch",
+      "plan": {
+        "task_id": "social_media_manager-create_content_batch",
+        "skill_id": "create_content_batch",
+        "skill": "Create content batch",
+        "objective": "content preparation",
+        "steps": [
+          "observe current state",
+          "execute capability for: Create content batch",
+          "verify the intended outcome"
+        ],
+        "success_condition": [
+          "drafts pass validation"
+        ]
+      },
+      "result": "dry-run observation recorded",
+      "reward": 0.1,
+      "follow_up": true
+    },
+    {
+      "task_id": "social_media_manager-schedule_social_post",
+      "status": "COMPLETED",
+      "skill_id": "schedule_social_post",
+      "plan": {
+        "task_id": "social_media_manager-schedule_social_post",
+        "skill_id": "schedule_social_post",
+        "skill": "Schedule social post",
+        "objective": "publishing preparation",
+        "steps": [
+          "observe current state",
+          "execute capability for: Schedule social post",
+          "verify the intended outcome"
+        ],
+        "success_condition": [
+          "schedule confirmation verified"
+        ]
+      },
+      "result": "dry-run observation recorded",
+      "reward": 0.1,
+      "follow_up": true
+    },
+    {
+      "task_id": "social_media_manager-monitor_engagement",
+      "status": "COMPLETED",
+      "skill_id": "monitor_engagement",
+      "plan": {
+        "task_id": "social_media_manager-monitor_engagement",
+        "skill_id": "monitor_engagement",
+        "skill": "Monitor engagement",
+        "objective": "analytics",
+        "steps": [
+          "observe current state",
+          "execute capability for: Monitor engagement",
+          "verify the intended outcome"
+        ],
+        "success_condition": [
+          "metrics timestamped"
+        ]
+      },
+      "result": "dry-run observation recorded",
+      "reward": 0.1,
+      "follow_up": true
+    }
+  ],
+  "generated_at": "2026-09-20T06:26:59.777390+00:00"
+}

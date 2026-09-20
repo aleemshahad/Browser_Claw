@@ -136,7 +136,7 @@ def _ratio(a: str, b: str) -> float:
 
 
 class ElementDetector:
-    """Measures target element state from the real DOM via a ChromiumPage."""
+    """Measures target element state from the real DOM via a WebDriver."""
 
     def __init__(self, page):
         self.page = page

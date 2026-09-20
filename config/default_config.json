@@ -2,6 +2,37 @@
   "project": "NEXUS Tiny AI Automation Brain",
   "version": "0.5",
   "description": "Lightweight autonomous AI automation brain - CPU-first, scratch-built",
+  "default_role": "SOCIAL MEDIA MANAGER",
+  "roles": {
+    "social_media_manager": {
+      "responsibilities": ["content operations", "audience research", "analytics", "reporting"],
+      "objectives": ["Analyze current social media state", "Build monthly content plan", "Monitor engagement analytics", "Generate performance report"],
+      "capabilities": ["navigate", "observe", "extract data", "report"],
+      "success_metrics": ["verified evidence for each completed task", "no duplicate scheduled work"],
+      "constraints": ["never bypass authentication or CAPTCHA", "do not publish without approval"],
+      "approval_required": ["publishing", "deleting content", "account changes"]
+    },
+    "seo_specialist": {
+      "responsibilities": ["keyword research", "competitor research", "SEO reporting"],
+      "objectives": ["Research search opportunities", "Analyze SEO performance", "Generate SEO report"]
+    },
+    "guest_post_outreach": {
+      "responsibilities": ["prospecting", "outreach research", "tracking"],
+      "objectives": ["Find relevant outreach opportunities", "Prepare outreach research", "Generate outreach report"]
+    },
+    "lead_generation_specialist": {
+      "responsibilities": ["prospect discovery", "qualification", "lead reporting"],
+      "objectives": ["Discover prospects", "Qualify available leads", "Generate lead report"]
+    },
+    "data_researcher": {
+      "responsibilities": ["source discovery", "data extraction", "validation"],
+      "objectives": ["Discover research sources", "Extract and validate data", "Generate dataset report"]
+    },
+    "trading_researcher": {
+      "responsibilities": ["market research", "risk-aware analysis", "research reporting"],
+      "objectives": ["Research market information", "Analyze research evidence", "Generate research report"]
+    }
+  },
 
   "environment": {
     "state_features": [
@@ -89,5 +120,29 @@
     "training_seeds": [42, 43, 44, 45, 46],
     "evaluation_seeds": [100, 101, 102, 103, 104],
     "noise_levels": [0.0, 0.05, 0.1, 0.15, 0.2]
+  },
+  "runtime": {
+    "dry_run_default": true,
+    "max_tasks_per_run": 5,
+    "task_state_file": "results/tasks.json",
+    "report_dir": "reports/autonomous",
+    "groq_model": "llama-3.1-8b-instant"
+  },
+  "tiny_brain": {
+    "enabled": true,
+    "vision_endpoint": "",
+    "discord_webhook": "",
+    "default_mode": "IDLE",
+    "tick_interval": 5.0
+  },
+  "browser": {
+    "engine": "selenium",
+    "chrome_profile_path": "E:\\Social_media_Automation\\chrome_profile",
+    "chrome_binary": "",
+    "headless": false,
+    "start_maximized": true,
+    "page_load_timeout": 30,
+    "implicit_wait": 5,
+    "debugger_port": 9222
   }
 }

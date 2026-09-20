@@ -6,7 +6,7 @@ Tiny standalone test harness (no pytest dependency, matching the project's
 Exposes:
     run(name, fn, fatal=False)  -> runs a check, records pass/fail/skip
     summary()                   -> prints totals, returns (pass, fail, skip)
-    browser_available()         -> True if DrissionPage + a real browser exist
+    browser_available()         -> True if Selenium + a real browser exist
 """
 
 import os
@@ -63,9 +63,9 @@ def skip(reason):
 
 
 def browser_available():
-    """Best-effort check: import DrissionPage, find a browser exe."""
+    """Best-effort check: import Selenium, find a browser exe."""
     try:
-        import DrissionPage  # noqa: F401
+        import selenium  # noqa: F401
     except Exception:
         return False
     candidates = [

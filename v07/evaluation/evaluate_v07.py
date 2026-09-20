@@ -321,16 +321,15 @@ def run_validation_gates(brain: V06Brain) -> dict:
     except Exception as e:
         gates['adapter_works'] = {'status': 'FAIL', 'detail': str(e)}
 
-    # Gate 3: DrissionPage integration (soft check — browser may not be available)
+    # Gate 3: Selenium ChromeManager integration (soft check — browser may not be available)
     try:
-        from v07.browser.drissionpage_adapter import DrissionPageAdapter
-        # Just check import and instantiation, don't actually connect
-        _ = DrissionPageAdapter(headless=True)
-        gates['drissionpage_integration'] = {'status': 'PASS', 'detail': 'DrissionPageAdapter imports and instantiates'}
+        from browser.chrome_manager import ChromeManager
+        cm = ChromeManager()
+        gates['selenium_integration'] = {'status': 'PASS', 'detail': 'ChromeManager imports and instantiates'}
     except ImportError:
-        gates['drissionpage_integration'] = {'status': 'PARTIAL', 'detail': 'DrissionPage not installed in current environment'}
+        gates['selenium_integration'] = {'status': 'PARTIAL', 'detail': 'selenium not installed in current environment'}
     except Exception as e:
-        gates['drissionpage_integration'] = {'status': 'FAIL', 'detail': str(e)}
+        gates['selenium_integration'] = {'status': 'FAIL', 'detail': str(e)}
 
     # Gate 4: State encoder works (production encoder + evidence bridge)
     try:
