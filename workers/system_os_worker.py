@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+import shlex
 from typing import Any, Dict, List, Optional
 
 
@@ -20,24 +21,37 @@ class SystemOSWorker:
     def run_cmd(
         self,
         cmd: str,
-        shell: bool = True,
+        shell: bool = False,
         timeout_sec: float = 30.0,
         cwd: Optional[str] = None,
     ) -> Dict[str, Any]:
         try:
-            proc = subprocess.run(
-                cmd,
-                shell=shell,
-                timeout=timeout_sec,
-                cwd=cwd,
-                capture_output=True,
-                text=True,
-            )
+            commands = [part.strip() for part in cmd.split("&&")] if isinstance(cmd, str) else [cmd]
+            output = []
+            errors = []
+            returncode = 0
+            for command in commands:
+                if any(char in command for char in "&|<>`"):
+                    return {"ok": False, "returncode": -1,
+                            "stderr": "Command contains disallowed shell metacharacters"}
+                argv = command if isinstance(command, list) else shlex.split(command, posix=False)
+                if not argv or argv[0].strip('"') not in {"echo", "ver", "uname", "tasklist", "pgrep", "taskkill"}:
+                    return {"ok": False, "returncode": -1,
+                            "stderr": f"Command not allowed: {argv[0] if argv else command}"}
+                if sys.platform == "win32" and argv[0].strip('"') in {"echo", "ver"}:
+                    argv = ["cmd.exe", "/d", "/c", command]
+                proc = subprocess.run(argv, shell=False, timeout=timeout_sec, cwd=cwd,
+                                      capture_output=True, text=True)
+                output.append(proc.stdout)
+                errors.append(proc.stderr)
+                returncode = proc.returncode
+                if returncode != 0:
+                    break
             return {
-                "ok": proc.returncode == 0,
-                "returncode": proc.returncode,
-                "stdout": proc.stdout,
-                "stderr": proc.stderr,
+                "ok": returncode == 0,
+                "returncode": returncode,
+                "stdout": "".join(output),
+                "stderr": "".join(errors),
             }
         except subprocess.TimeoutExpired:
             return {"ok": False, "returncode": -1, "stderr": "TimeoutExpired"}

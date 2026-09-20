@@ -14,6 +14,7 @@ COMPLETED = "COMPLETED"
 FAILED = "FAILED"
 RETRYING = "RETRYING"
 SKIPPED = "SKIPPED"
+SIMULATED = "SIMULATED"
 CANCELLED = "CANCELLED"
 
 
@@ -99,6 +100,11 @@ class TaskManager:
         task["status"] = RETRYING if task["retry_count"] < task["max_retries"] else FAILED
         self.save()
 
+    def simulate(self, task: Dict[str, Any], result: str, evidence: List[str]) -> None:
+        task.update(status=SIMULATED, completed_at=_now(), result=result,
+                    evidence=evidence, reward=0.0, error=None)
+        self.save()
+
     def add_follow_up(self, parent: Dict[str, Any], title: str,
                       skill_id: str, objective: str, priority: int = 50) -> Dict[str, Any]:
         follow_up = {
@@ -117,4 +123,4 @@ class TaskManager:
 
     def summary(self) -> Dict[str, int]:
         return {status: sum(t["status"] == status for t in self.tasks)
-                for status in (PENDING, READY, RUNNING, BLOCKED, COMPLETED, FAILED, RETRYING, SKIPPED, CANCELLED)}
+                for status in (PENDING, READY, RUNNING, BLOCKED, COMPLETED, FAILED, RETRYING, SKIPPED, SIMULATED, CANCELLED)}

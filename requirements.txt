@@ -4,5 +4,6 @@ numpy>=1.21.0
 # V0.7 real-browser control (Selenium + Chrome/Edge)
 selenium>=4.10.0
 webdriver-manager>=4.0.0
+requests>=2.31.0
 # Optional Groq training supervisor
 groq>=0.9
