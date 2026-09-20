@@ -110,6 +110,7 @@ class TinyBrainAgent(BaseAgent):
             self._do_escalate(state, action_key, "Social ops status check exceeded retries")
             return
         try:
+            self._ensure_browser_running()
             snap = state.get_snapshot()
             state.reset_retry(action_key)
             self.dispatch_event(

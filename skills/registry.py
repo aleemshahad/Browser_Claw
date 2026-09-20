@@ -1,6 +1,6 @@
 """Central registry for reusable skills."""
 
-from typing import Dict, Iterable, List
+from typing import Any, Dict, Iterable, List
 
 from .base import Skill
 
@@ -8,6 +8,7 @@ from .base import Skill
 class SkillRegistry:
     def __init__(self, skills: Iterable[Skill] = ()):
         self._skills: Dict[str, Skill] = {}
+        self._handlers: Dict[str, Any] = {}
         for skill in skills:
             self.register(skill)
 
@@ -38,6 +39,14 @@ class SkillRegistry:
         return [s for s in self._skills.values()
                 if needle in s.name.lower() or needle in s.description.lower()]
 
+    def register_handler(self, skill_id: str, handler: Any) -> None:
+        if skill_id not in self._skills:
+            raise KeyError(f"cannot bind handler for unknown skill: {skill_id}")
+        self._handlers[skill_id] = handler
+
+    def get_handler(self, skill_id: str):
+        return self._handlers.get(skill_id)
+
 
 def default_registry() -> SkillRegistry:
     skills = [
@@ -49,4 +58,8 @@ def default_registry() -> SkillRegistry:
         Skill("analyze_social_performance", "Analyze social performance", "Identify trends and follow-up opportunities.", "analytics", prerequisites=["monitor_engagement"], supported_platforms=["social"], expected_outputs=["analysis"], success_conditions=["recommendations linked to metrics"], evidence_requirements=["analysis report"]),
         Skill("generate_social_report", "Generate social report", "Produce a structured role report.", "reporting", prerequisites=["analyze_social_performance"], supported_platforms=["social"], expected_outputs=["report"], success_conditions=["report persisted"], evidence_requirements=["report path"]),
     ]
-    return SkillRegistry(skills)
+    registry = SkillRegistry(skills)
+    from .handlers import ResearchContentTopicsHandler, SocialReportHandler
+    registry.register_handler("research_content_topics", ResearchContentTopicsHandler())
+    registry.register_handler("generate_social_report", SocialReportHandler())
+    return registry

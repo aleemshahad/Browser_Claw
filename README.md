@@ -2,7 +2,10 @@
 
 NEXUS is a scratch-built browser-automation research project. It learns and evaluates recovery actions for browser failures without an API, pretrained language model, PyTorch, or TensorFlow.
 
-The current system drives a real Chromium-based browser through DrissionPage and follows this loop:
+The primary browser path drives Chromium through Selenium, using the configured
+Chrome profile and remote-debugging attach on port `9222` when available. The
+older DrissionPage runner is retained only as a legacy research tool under
+`v07/`.
 
 ```text
 observe -> encode -> decide -> execute -> reward
@@ -21,7 +24,7 @@ observe -> encode -> decide -> execute -> reward
 - Windows, macOS, or Linux
 - Python 3.10 or newer
 - Google Chrome or Microsoft Edge installed
-- A local Chromium browser that DrissionPage can launch
+- A local Chromium browser that Selenium can launch or attach to
 
 Install the Python dependencies:
 
@@ -29,7 +32,9 @@ Install the Python dependencies:
 python -m pip install -r requirements.txt
 ```
 
-`DrissionPage` launches the browser on an isolated automation port (`9338`). It does not attach to a user's debugging session on port `9222`.
+`ChromeManager` tries Selenium remote-debugging attach first, then launches a
+profile-backed browser with webdriver-manager. The main path does not use
+DrissionPage.
 
 ## Run The Autonomous Agent
 
@@ -60,6 +65,10 @@ Operational options are limited to:
 Tasks persist in `results/tasks.json`; autonomous reports are written to
 `reports/autonomous/`. Groq is optional: without `GROQ_API_KEY`, the advisor
 uses configured role objectives as a deterministic fallback.
+
+Discord escalation uses constructor configuration first, then
+`tiny_brain.discord_webhook`, then `DISCORD_WEBHOOK_URL`. Test a real webhook
+with `python -m agents.tiny_brain_agent --test-discord`.
 
 The lower-level controlled browser runner and V0.8 trainer remain available as
 research tools in `v07/` and `v08/`; they are not required for normal startup.

@@ -71,19 +71,35 @@ class AutonomousRuntime:
             if self.dry_run:
                 result = "dry-run observation recorded"
                 evidence = ["dry-run: no consequential browser action executed"]
-                reward = 0.1
-                self.tasks.complete(task, result, evidence, reward)
-                event = {"task_id": task["id"], "status": "COMPLETED",
+                self.tasks.simulate(task, result, evidence)
+                event = {"task_id": task["id"], "status": "SIMULATED",
                          "skill_id": task.get("skill_id", ""),
-                         "plan": plan, "result": result, "reward": reward,
+                         "plan": plan, "result": result, "reward": 0,
+                         "verified": False,
                          "follow_up": bool(task.get("next_action"))}
-                print(f"Result: {result}\nReward: {reward:+.2f}")
+                print(f"Result: {result}\nReward: +0.00\nVerified: false")
                 events.append(event)
             else:
-                self.tasks.fail(task, "live capability execution requires explicit adapter binding")
-                events.append({"task_id": task["id"], "status": "FAILED",
-                               "error": task["error"], "reward": task["reward"]})
-                print(f"Result: {task['error']}")
+                handler = self.skills.get_handler(task.get("skill_id", ""))
+                if handler is None:
+                    error = f"No live handler registered for skill '{task.get('skill_id', '')}'"
+                    self.tasks.fail(task, error)
+                    event = {"task_id": task["id"], "status": "FAILED",
+                             "error": error, "reward": task["reward"], "verified": False}
+                else:
+                    skill_result = handler.execute(task, {"role": self.role, "runtime": self})
+                    if skill_result.status == "COMPLETED" and skill_result.verified:
+                        self.tasks.complete(task, skill_result.result, skill_result.evidence,
+                                            skill_result.reward)
+                    else:
+                        self.tasks.fail(task, skill_result.result, skill_result.reward)
+                    event = {"task_id": task["id"], "status": skill_result.status,
+                             "skill_id": task.get("skill_id", ""), "result": skill_result.result,
+                             "evidence": skill_result.evidence, "reward": skill_result.reward,
+                             "verified": skill_result.verified}
+                events.append(event)
+                print(f"Result: {event.get('result') or event.get('error')}\n"
+                      f"Reward: {event['reward']:+.2f}\nVerified: {str(event['verified']).lower()}")
         report = self.reports.write(self.role, self.tasks.summary(), events)
         print(f"\nReport: {report}")
         print(f"Next task count: {self.tasks.summary().get('READY', 0)}")

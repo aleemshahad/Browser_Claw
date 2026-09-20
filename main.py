@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -25,6 +26,8 @@ def main(argv=None):
     ap.add_argument("--verbose", action="store_true", help="show detailed runtime output")
     ap.add_argument("--version", action="version", version="NEXUS autonomous agent 1.0")
     args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(levelname)s %(name)s: %(message)s")
     from agent.runtime import AutonomousRuntime
 
     config = json.loads(Path(args.config).read_text(encoding="utf-8"))
