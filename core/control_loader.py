@@ -1,0 +1,167 @@
+"""Config-driven autopilot loader.
+
+Loads nexus_control.json, validates its schema, resolves Discord webhook from
+the environment variable named in discord.webhook_env, and merges browser paths
+so ChromeManager can read them directly.
+"""
+
+import json
+import logging
+import os
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Schema defaults — any key missing from the JSON falls back to these values.
+# ---------------------------------------------------------------------------
+
+_DEFAULTS: Dict[str, Any] = {
+    "active_modules": {
+        "social_media_autopilot": False,
+        "trading_mt5_watchdog": False,
+        "local_repos_manager": False,
+    },
+    "social_settings": {
+        "platforms": [],
+        "plan_duration_days": 30,
+        "auto_generate_content": False,
+        "auto_schedule": False,
+        "start_url": "",
+        "dry_run": True,
+    },
+    "browser": {
+        "chrome_profile_path": r"E:\Social_media_Automation\chrome_profile",
+        "debugger_port": 9222,
+        "attach_first": True,
+    },
+    "discord": {
+        "enabled": False,
+        "webhook_env": "DISCORD_WEBHOOK_URL",
+    },
+    "fail_safe": {
+        "max_retries": 3,
+        "alert_on_failure": True,
+        "pause_on_escalation": True,
+    },
+    "runtime": {
+        "loop": True,
+        "tick_seconds": 10,
+        "log_to_terminal": True,
+    },
+}
+
+_VALID_MODULES = set(_DEFAULTS["active_modules"].keys())
+
+
+def _deep_merge(base: Dict, override: Dict) -> Dict:
+    """Recursively merge `override` into `base`, returning a new dict."""
+    result = dict(base)
+    for key, value in override.items():
+        if key in result and isinstance(result[key], dict) and isinstance(value, dict):
+            result[key] = _deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
+def load_nexus_control(config_path: Optional[Path] = None) -> Dict[str, Any]:
+    """Load nexus_control.json, deep-merge with defaults, validate, return dict.
+
+    Returns an empty dict (plus defaults) when the file is missing or invalid,
+    so the system stays functional without a control file present.
+    """
+    if config_path is None:
+        candidates = [
+            Path(__file__).resolve().parents[1] / "nexus_control.json",
+            Path.cwd() / "nexus_control.json",
+        ]
+        for p in candidates:
+            if p.is_file():
+                config_path = p
+                break
+        if config_path is None:
+            logger.info("nexus_control.json not found — running with defaults")
+            return dict(_DEFAULTS)
+
+    try:
+        raw = json.loads(config_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        logger.warning("nexus_control.json not found at %s — using defaults", config_path)
+        return dict(_DEFAULTS)
+    except json.JSONDecodeError as exc:
+        logger.error("nexus_control.json parse error: %s", exc)
+        return dict(_DEFAULTS)
+
+    merged = _deep_merge(_DEFAULTS, raw)
+    validated = _validate(merged)
+    return validated
+
+
+def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a validated copy; log warnings for unknown keys or bad types."""
+    # active_modules — only known module keys allowed
+    raw_modules = cfg.get("active_modules", {})
+    valid_modules: Dict[str, bool] = {}
+    for key, val in raw_modules.items():
+        if key not in _VALID_MODULES:
+            logger.warning("Unknown module key in active_modules: %r — ignoring", key)
+            continue
+        if not isinstance(val, bool):
+            logger.warning("active_modules.%s must be bool, got %r — defaulting to False", key, val)
+            val = False
+        valid_modules[key] = bool(val)
+    cfg["active_modules"] = valid_modules
+
+    # browser.chrome_profile_path must exist or be writable on first access
+    profile = cfg.get("browser", {}).get("chrome_profile_path", "")
+    if profile:
+        try:
+            os.makedirs(profile, exist_ok=True)
+        except OSError as exc:
+            logger.warning("Cannot create profile dir %s: %s", profile, exc)
+
+    # runtime.tick_seconds must be positive
+    tick = cfg.get("runtime", {}).get("tick_seconds", 10)
+    if not isinstance(tick, (int, float)) or tick <= 0:
+        logger.warning("runtime.tick_seconds invalid (%r) — using 10", tick)
+        cfg["runtime"]["tick_seconds"] = 10
+
+    return cfg
+
+
+def resolve_discord_webhook(cfg: Dict[str, Any]) -> str:
+    """Resolve Discord webhook URL from the env var named in config.
+
+    Returns empty string when Discord is disabled or the env var is unset.
+    """
+    discord_cfg = cfg.get("discord", {})
+    if not discord_cfg.get("enabled", False):
+        return ""
+    env_name = discord_cfg.get("webhook_env", "DISCORD_WEBHOOK_URL")
+    url = os.getenv(env_name, "").strip()
+    if not url:
+        logger.info("Discord enabled but env var %r is unset — alerts will be skipped", env_name)
+    return url
+
+
+def apply_browser_config_to_chrome_manager(cfg: Dict[str, Any]) -> None:
+    """Update the ChromeManager singleton with paths from nexus_control.json.
+
+    Must be called before ChromeManager.launch() is invoked.
+    """
+    try:
+        from browser.chrome_manager import ChromeManager
+        cm = ChromeManager()
+        browser_cfg = cfg.get("browser", {})
+        profile = browser_cfg.get("chrome_profile_path")
+        if profile:
+            cm.profile_path = profile
+        port = browser_cfg.get("debugger_port")
+        if port is not None:
+            cm.debugger_port = int(port)
+        logger.info("ChromeManager config applied — profile=%s port=%d", cm.profile_path, cm.debugger_port)
+    except Exception as exc:
+        logger.warning("Failed to apply browser config to ChromeManager: %s", exc)

@@ -67,7 +67,7 @@ class SystemStateManager:
                     cls._instance = super().__new__(cls)
         return cls._instance
 
-    def __init__(self):
+    def __init__(self, fail_safe_limit: Optional[int] = None):
         if SystemStateManager._initialized:
             return
         SystemStateManager._initialized = True
@@ -77,7 +77,7 @@ class SystemStateManager:
         self._current_mode: str = "IDLE"
         self._active_step: str = "NONE"
         self._retry_counters: Dict[str, int] = {}
-        self._fail_safe_limit: int = 3
+        self._fail_safe_limit: int = fail_safe_limit if fail_safe_limit is not None else 3
         self._last_snapshot_path: Optional[str] = None
         self._escalation_pending: bool = False
         self._escalation_summary: str = ""
@@ -92,6 +92,15 @@ class SystemStateManager:
             "total_failures": 0,
             "total_rewards": 0.0,
         }
+
+    # ------------------------------------------------------------------
+    # Fail-safe limit (wired from nexus_control.json fail_safe.max_retries)
+    # ------------------------------------------------------------------
+
+    def set_fail_safe_limit(self, limit: int) -> None:
+        """Update the retry threshold after construction (singleton-safe)."""
+        with self._lock:
+            self._fail_safe_limit = limit
 
     # ------------------------------------------------------------------
     # Phase / mode
