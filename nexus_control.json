@@ -1,0 +1,42 @@
+{
+  "_comment": "NEXUS autopilot control file. Edit toggles below then run: python main.py",
+  "_webhook_note": "Set DISCORD_WEBHOOK_URL environment variable — do NOT put a real webhook URL in this file.",
+
+  "active_modules": {
+    "social_media_autopilot": true,
+    "trading_mt5_watchdog": false,
+    "local_repos_manager": true
+  },
+
+  "social_settings": {
+    "platforms": ["facebook", "linkedin", "instagram"],
+    "plan_duration_days": 30,
+    "auto_generate_content": false,
+    "auto_schedule": false,
+    "start_url": "https://www.facebook.com/",
+    "dry_run": true
+  },
+
+  "browser": {
+    "chrome_profile_path": "E:\\Social_media_Automation\\chrome_profile",
+    "debugger_port": 9222,
+    "attach_first": true
+  },
+
+  "discord": {
+    "enabled": false,
+    "webhook_env": "DISCORD_WEBHOOK_URL"
+  },
+
+  "fail_safe": {
+    "max_retries": 3,
+    "alert_on_failure": true,
+    "pause_on_escalation": true
+  },
+
+  "runtime": {
+    "loop": true,
+    "tick_seconds": 10,
+    "log_to_terminal": true
+  }
+}

@@ -11,6 +11,99 @@ older DrissionPage runner is retained only as a legacy research tool under
 observe -> encode -> decide -> execute -> reward
 ```
 
+## Quick Start — Config-Driven Autopilot
+
+The primary way to run NEXUS is to edit `nexus_control.json`, then start:
+
+```powershell
+python main.py
+```
+
+That's it — no mode flags. The system reads the control file and runs every module
+whose toggle is set to `true`.
+
+### Step 1 — Edit `nexus_control.json`
+
+```jsonc
+{
+  "active_modules": {
+    "social_media_autopilot": true,
+    "trading_mt5_watchdog": false,
+    "local_repos_manager": true
+  },
+  "social_settings": {
+    "platforms": ["facebook", "linkedin"],
+    "start_url": "https://www.facebook.com/",
+    "dry_run": true
+  },
+  "browser": {
+    "chrome_profile_path": "E:\\Social_media_Automation\\chrome_profile",
+    "debugger_port": 9222,
+    "attach_first": true
+  },
+  "discord": {
+    "enabled": false,
+    "webhook_env": "DISCORD_WEBHOOK_URL"
+  },
+  "fail_safe": {
+    "max_retries": 3,
+    "alert_on_failure": true,
+    "pause_on_escalation": true
+  },
+  "runtime": {
+    "loop": true,
+    "tick_seconds": 10,
+    "log_to_terminal": true
+  }
+}
+```
+
+Key toggles:
+
+| Key | Effect |
+|-----|--------|
+| `social_media_autopilot` | Launch Chrome, navigate `start_url`, observe title — respects `dry_run` |
+| `local_repos_manager` | List-check configured roots via SystemOSWorker |
+| `trading_mt5_watchdog` | Placeholder; logs status but never imports MT5 |
+| `runtime.loop` | `true` = continuous loop, `false` = single pass then exit |
+| `runtime.tick_seconds` | Delay between full cycles |
+| `fail_safe.max_retries` | Per-module retry threshold before alert |
+| `discord.enabled` | POST to webhook on escalation/failure |
+
+### Step 2 — Set Discord (optional)
+
+```powershell
+$env:DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/YOUR_REAL_HOOK"
+```
+
+Do **not** commit a real webhook URL into `nexus_control.json`. The env var name is configured via `discord.webhook_env`.
+
+### Step 3 — Start Chrome with Remote Debugging (for attach-first)
+
+If your Chrome profile already has active sessions you want to reuse:
+
+```powershell
+& "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="E:\Social_media_Automation\chrome_profile"
+```
+
+Otherwise the autopilot will launch its own instance.
+
+### Step 4 — Run
+
+```powershell
+python main.py
+```
+
+Terminal output shows one line per tick cycle with module results. Set `--verbose` for debug-level logging.
+
+### Legacy path
+
+The old role-driven runtime is still available:
+
+```powershell
+python main.py --legacy --role "SOCIAL MEDIA MANAGER"
+```
+
 ## Current Status
 
 - V0.7 provides the real-browser mission environment and deterministic rule-based policy.
@@ -18,6 +111,7 @@ observe -> encode -> decide -> execute -> reward
 - The validated V0.8 model is stored at `models/nexus_brain_v08.json`.
 - The controlled test page contains ten deterministic missions (`s1` through `s10`).
 - Decision traces and run summaries are written to `results/`.
+- TinyBrainAgent runs as a background FSM supervisor (IDLE / SOCIAL_OPS / DEBUG_ENGINE / DESKTOP_OPS).
 
 ## Requirements
 
@@ -36,42 +130,38 @@ python -m pip install -r requirements.txt
 profile-backed browser with webdriver-manager. The main path does not use
 DrissionPage.
 
-## Run The Autonomous Agent
+## Operational Commands
 
-The production entry point is role-driven:
-
-```bash
+```powershell
+# Run autopilot from nexus_control.json (primary UX)
 python main.py
+
+# Single-pass autopilot (no loop)
+# Set "runtime.loop": false in nexus_control.json
+
+# Legacy role-driven runtime
+python main.py --legacy --role "SOCIAL MEDIA MANAGER" --dry-run --verbose
+
+# Discord test (one-shot, exits 0 on success)
+$env:DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/YOUR_REAL_HOOK"
+python -m agents.tiny_brain_agent --test-discord
+
+# Switch TinyBrain mode manually
+python -c "from core.state_manager import SystemStateManager; SystemStateManager().set_mode('DESKTOP_OPS')"
 ```
 
-The default role is `SOCIAL MEDIA MANAGER`. The first pass safely runs in
-dry-run mode, creates a persistent task queue, and writes a structured report.
-Use `--role` to select a configured role:
+## Test Suite
+
+```powershell
+python -m pytest tests/test_skill_system.py -v
+python tests/test_low_ram_pipeline.py
+```
+
+Compile all active packages without executing browser missions:
 
 ```bash
-python main.py --role "SOCIAL MEDIA MANAGER" --dry-run
+python -m compileall -q main.py v07 v08
 ```
-
-Operational options are limited to:
-
-```text
---config       configuration file
---role         high-level role name
---dry-run      plan and persist work without browser actions
---verbose      detailed runtime output
---version      print the runtime version
-```
-
-Tasks persist in `results/tasks.json`; autonomous reports are written to
-`reports/autonomous/`. Groq is optional: without `GROQ_API_KEY`, the advisor
-uses configured role objectives as a deterministic fallback.
-
-Discord escalation uses constructor configuration first, then
-`tiny_brain.discord_webhook`, then `DISCORD_WEBHOOK_URL`. Test a real webhook
-with `python -m agents.tiny_brain_agent --test-discord`.
-
-The lower-level controlled browser runner and V0.8 trainer remain available as
-research tools in `v07/` and `v08/`; they are not required for normal startup.
 
 ## Skill System
 
