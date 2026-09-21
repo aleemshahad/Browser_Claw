@@ -18,6 +18,8 @@ class SocialMediaAutopilot:
         self._settings = settings
         self._max_retries = max_retries
         self._retry_count = 0
+        self._paused = False
+        self._pause_reported = False
         self._last_result: Optional[Dict[str, Any]] = None
 
     @property
@@ -25,10 +27,14 @@ class SocialMediaAutopilot:
         return self._last_result
 
     def tick(self) -> Dict[str, Any]:
-        if self._retry_count >= self._max_retries:
-            logger.warning("Social autopilot exceeded max retries (%d) — skipping", self._max_retries)
-            self._retry_count = 0
-            return {"ok": False, "error": "max retries exceeded", "module": "social_media_autopilot"}
+        if self._paused:
+            if not self._pause_reported:
+                print(
+                    "[NEXUS] Social autopilot paused after repeated browser failures; "
+                    "start Chrome with --remote-debugging-port=9222."
+                )
+                self._pause_reported = True
+            return {"ok": False, "error": "module paused after max retries", "module": "social_media_autopilot"}
 
         start_url = self._settings.get("start_url", "").strip()
         if not start_url:
@@ -44,6 +50,8 @@ class SocialMediaAutopilot:
                 err = f"Chrome launch failed: {cm.last_error}"
                 logger.warning(err)
                 self._retry_count += 1
+                if self._retry_count >= self._max_retries:
+                    self._paused = True
                 self._last_result = {"ok": False, "error": err, "module": "social_media_autopilot"}
                 return self._last_result
 
@@ -53,6 +61,8 @@ class SocialMediaAutopilot:
                 err = f"Navigation failed: {nav.get('error', 'unknown')}"
                 logger.warning("Social autopilot navigate error: %s", err)
                 self._retry_count += 1
+                if self._retry_count >= self._max_retries:
+                    self._paused = True
                 self._last_result = {"ok": False, "error": err, "module": "social_media_autopilot"}
                 return self._last_result
 
@@ -81,11 +91,15 @@ class SocialMediaAutopilot:
         except Exception as exc:
             logger.error("Social autopilot tick exception: %s", exc, exc_info=True)
             self._retry_count += 1
+            if self._retry_count >= self._max_retries:
+                self._paused = True
             self._last_result = {"ok": False, "error": str(exc), "module": "social_media_autopilot"}
             return self._last_result
 
     def reset_retry(self) -> None:
         self._retry_count = 0
+        self._paused = False
+        self._pause_reported = False
 
 
 class LocalReposManager:

@@ -119,18 +119,25 @@ class ChromeManager:
                 "selenium is required for ChromeManager. Install with: pip install selenium"
             ) from exc
 
-    def _launch_with_options(self, options) -> Any:
-        """Create a Chrome WebDriver from Options, trying webdriver-manager first."""
+    @staticmethod
+    def _clean_option(value: str) -> str:
+        """Reject malformed option values before Selenium receives them."""
+        cleaned = str(value).replace("\x00", "").strip()
+        if not cleaned:
+            raise ValueError("Chrome option cannot be empty")
+        return cleaned
+
+    def _launch_with_options(self, options, use_webdriver_manager: bool = True) -> Any:
+        """Create a Chrome WebDriver, optionally using webdriver-manager."""
         selenium = self._import_selenium()
         from selenium.webdriver.chrome.service import Service
-        try:
-            from webdriver_manager.chrome import ChromeDriverManager
-            service = Service(ChromeDriverManager().install())
-        except Exception:
+        service = None
+        if use_webdriver_manager:
             try:
-                service = Service()
+                from webdriver_manager.chrome import ChromeDriverManager
+                service = Service(ChromeDriverManager().install())
             except Exception:
-                service = None
+                service = Service()
         try:
             driver = selenium.webdriver.Chrome(service=service, options=options)
         except Exception:
@@ -147,8 +154,11 @@ class ChromeManager:
             from selenium.webdriver.chrome.options import Options
             options = Options()
             # Minimal options for attachment — extra flags can cause Parse Capability errors
-            options.add_experimental_option("debuggerAddress", f"127.0.0.1:{self._debugger_port}")
-            driver = self._launch_with_options(options)
+            debugger_address = self._clean_option(f"127.0.0.1:{self._debugger_port}")
+            options.add_experimental_option("debuggerAddress", debugger_address)
+            # An existing browser already has a driver endpoint. Do not invoke
+            # webdriver-manager or start another instance during attach.
+            driver = self._launch_with_options(options, use_webdriver_manager=False)
             driver.switch_to.new_window("tab")
             self._apply_antidetect(driver)
             self._driver = driver
@@ -171,18 +181,20 @@ class ChromeManager:
             options = Options()
 
             # Binary override
-            if self._browser_binary and os.path.isfile(self._browser_binary):
-                options.binary_location = self._browser_binary
+            if self._browser_binary:
+                binary = self._clean_option(self._browser_binary)
+                if os.path.isfile(binary):
+                    options.binary_location = binary
 
             # Profile
             effective_profile = self._profile_path
             if not os.path.isdir(effective_profile):
                 os.makedirs(effective_profile, exist_ok=True)
-            options.add_argument(f"--user-data-dir={effective_profile}")
+            options.add_argument(self._clean_option(f"--user-data-dir={effective_profile}"))
             options.add_argument("--profile-directory=Default")
 
             # Debug port so we can attach later
-            options.add_argument(f"--remote-debugging-port={self._debugger_port}")
+            options.add_argument(self._clean_option(f"--remote-debugging-port={self._debugger_port}"))
 
             # UI args
             if self._headless:
@@ -263,7 +275,15 @@ class ChromeManager:
             logger.info("Debugger port %d is open — attempting attach ...", self._debugger_port)
             if self._attach():
                 return True
-            logger.warning("Attach failed; falling back to fresh launch")
+            attach_error = self._last_error or "attach returned False without an exception"
+            remediation = (
+                f"Chrome is listening on debugger port {self._debugger_port}, but attach failed; "
+                f"not launching a second profile. Start Chrome with --remote-debugging-port="
+                f"{self._debugger_port} or close the existing instance and retry."
+            )
+            logger.error("%s Attach error: %s", remediation, attach_error)
+            self._last_error = f"{remediation} Attach error: {attach_error}"
+            return False
         return self._launch_new()
 
     def close(self) -> None:
