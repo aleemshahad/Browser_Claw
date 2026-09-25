@@ -403,9 +403,9 @@ Skill
   ↓
 Execution Request
   ↓
-Browser Adapter
+Browser Adapter (SeleniumWorker)
   ↓
-DrissionPage
+ChromeManager (Selenium, attach port 9222 or auto-launch)
   ↓
 Real Browser
   ↓
@@ -413,19 +413,19 @@ Observation
   ↓
 Verification
 
-The real browser implementation must use DrissionPage Python.
+The real browser implementation must use Selenium Python (DrissionPage is
+legacy research only; it is not used on the execution path).
 
 The architecture should allow additional adapters later.
 
 Possible structure:
 
 browser/
-    base_adapter.py
-    drissionpage_adapter.py
-    facebook.py
-    linkedin.py
-    x.py
-    google_sheets.py
+    chrome_manager.py
+    workers/
+        selenium_worker.py
+        state_encoder.py
+        brain_glue.py
 
 Do not assume selectors for real websites unless already present in the repository.
 

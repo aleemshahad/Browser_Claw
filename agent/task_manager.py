@@ -4,7 +4,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 PENDING = "PENDING"
 READY = "READY"
@@ -15,6 +15,7 @@ FAILED = "FAILED"
 RETRYING = "RETRYING"
 SKIPPED = "SKIPPED"
 SIMULATED = "SIMULATED"
+NOT_VERIFIED = "NOT_VERIFIED"
 CANCELLED = "CANCELLED"
 
 
@@ -31,7 +32,7 @@ class TaskManager:
     def _load(self) -> List[Dict[str, Any]]:
         if not self.path.exists():
             return []
-        return json.loads(self.path.read_text(encoding="utf-8"))
+        return json.loads(self.path.read_text(encoding="utf-8-sig"))
 
     def save(self) -> None:
         self.path.write_text(json.dumps(self.tasks, indent=2), encoding="utf-8")
@@ -72,7 +73,7 @@ class TaskManager:
                  if all(d in completed for d in t.get("dependencies", []))]
         for task in candidates:
             dependencies = [self._task_by_id(dep) for dep in task.get("dependencies", [])]
-            if task not in ready and any(dep and dep["status"] in (FAILED, BLOCKED, CANCELLED)
+            if task not in ready and any(dep and dep["status"] in (FAILED, BLOCKED, CANCELLED, NOT_VERIFIED)
                                          for dep in dependencies):
                 task["status"] = BLOCKED
         if any(task["status"] == BLOCKED for task in candidates):
@@ -105,6 +106,26 @@ class TaskManager:
                     evidence=evidence, reward=0.0, error=None)
         self.save()
 
+    def mark_not_verified(self, task: Dict[str, Any], result: str,
+                          evidence: Optional[List[str]] = None) -> None:
+        """Record that a task could not reach a verified real outcome.
+
+        Used when credentials, permissions, CAPTCHA/2FA, approval gates, or an
+        external service prevent real verification. This is an honest state,
+        never a fabricated success.
+        """
+        task.update(status=NOT_VERIFIED, completed_at=_now(), result=result,
+                    evidence=evidence or [], reward=0.0, error=None)
+        self.save()
+
+    def block(self, task: Dict[str, Any], reason: str,
+              evidence: Optional[List[str]] = None) -> None:
+        """Mark a task BLOCKED by a genuine blocker requiring human attention."""
+        task.update(status=BLOCKED, completed_at=_now(), result=reason,
+                    evidence=evidence if evidence is not None else task.get("evidence", []),
+                    reward=0.0, error=reason)
+        self.save()
+
     def add_follow_up(self, parent: Dict[str, Any], title: str,
                       skill_id: str, objective: str, priority: int = 50) -> Dict[str, Any]:
         follow_up = {
@@ -123,4 +144,4 @@ class TaskManager:
 
     def summary(self) -> Dict[str, int]:
         return {status: sum(t["status"] == status for t in self.tasks)
-                for status in (PENDING, READY, RUNNING, BLOCKED, COMPLETED, FAILED, RETRYING, SKIPPED, SIMULATED, CANCELLED)}
+                for status in (PENDING, READY, RUNNING, BLOCKED, COMPLETED, FAILED, RETRYING, SKIPPED, SIMULATED, NOT_VERIFIED, CANCELLED)}

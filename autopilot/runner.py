@@ -67,6 +67,10 @@ class AutopilotRunner:
             self._modules["local_repos_manager"] = MODULE_FACTORIES["local_repos_manager"](
                 roots=repos_roots, max_retries=max_retries
             )
+        if active.get("skill_mission_runner"):
+            self._modules["skill_mission_runner"] = MODULE_FACTORIES["skill_mission_runner"](
+                config=self._cfg, max_retries=max_retries
+            )
 
         self._enabled_count = len(self._modules)
         logger.info("AutopilotRunner initialised — enabled modules: %s", list(self._modules.keys()))

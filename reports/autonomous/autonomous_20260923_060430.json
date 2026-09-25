@@ -1,0 +1,106 @@
+{
+  "role": {
+    "role_id": "social_media_manager",
+    "name": "SOCIAL_MEDIA_MANAGER",
+    "description": "Professional role: SOCIAL_MEDIA_MANAGER",
+    "mission": "Advance the role objectives with verified evidence.",
+    "responsibilities": [
+      "content operations",
+      "audience research",
+      "analytics",
+      "reporting"
+    ],
+    "objectives": [
+      "Analyze current social media state",
+      "Build monthly content plan",
+      "Monitor engagement analytics",
+      "Generate performance report"
+    ],
+    "available_skills": [
+      "observe_platform_page",
+      "inspect_platform_state",
+      "research_content_topics",
+      "create_content_plan",
+      "create_content_batch",
+      "schedule_social_post",
+      "monitor_engagement",
+      "analyze_social_performance",
+      "generate_social_report",
+      "generate_content_via_gemini",
+      "create_image_attachment",
+      "publish_facebook_post"
+    ],
+    "preferred_platforms": [],
+    "capabilities": [
+      "navigate",
+      "observe",
+      "extract data",
+      "report"
+    ],
+    "success_metrics": [
+      "verified evidence for each completed task",
+      "no duplicate scheduled work"
+    ],
+    "constraints": [
+      "never bypass authentication or CAPTCHA",
+      "do not publish without approval"
+    ],
+    "approval_required": [
+      "publishing",
+      "deleting content",
+      "account changes"
+    ],
+    "reporting_requirements": []
+  },
+  "tasks": {
+    "PENDING": 0,
+    "READY": 0,
+    "RUNNING": 0,
+    "BLOCKED": 13,
+    "COMPLETED": 0,
+    "FAILED": 3,
+    "RETRYING": 0,
+    "SKIPPED": 0,
+    "SIMULATED": 0,
+    "NOT_VERIFIED": 0,
+    "CANCELLED": 0
+  },
+  "metrics": {
+    "tasks_total": 16,
+    "tasks_completed": 0,
+    "tasks_failed": 3,
+    "tasks_blocked": 13,
+    "success_rate": 0.0,
+    "retries": 0,
+    "follow_up_tasks": 0
+  },
+  "events": [
+    {
+      "task_id": "observe-instagram",
+      "skill_id": "observe_platform_page",
+      "plan": {
+        "task_id": "observe-instagram",
+        "skill_id": "observe_platform_page",
+        "skill": "Observe platform page state",
+        "objective": "real browser page observation",
+        "steps": [
+          "observe the real current browser state",
+          "execute a real Selenium action: navigate/search_text/search_aria/scroll/click/type",
+          "capture real evidence (screenshot + observation JSON)",
+          "verify the intended outcome against the actual page"
+        ],
+        "success_condition": [
+          "observation_captured",
+          "evidence_saved"
+        ]
+      },
+      "verified": false,
+      "follow_up": null,
+      "reward": -1.0,
+      "status": "FAILED",
+      "result": "Browser navigation failed: Message: unknown error: net::ERR_NAME_NOT_RESOLVED\n  (Session info: chrome=153.0.8010.53)\nStacktrace:\n\tchromedriver!GetHandleVerifier [0x7ff7f9c81035+5a95]\n\tchromedriver!(No symbol) [0x7ff7f9ba2c70]\n\tchromedriver!(No symbol) [0x7ff7f99c4a7d]\n\tchromedriver!(No symbol) [0x7ff7f99c186b]\n\tchromedriver!(No symbol) [0x7ff7f99b1da1]\n\tchromedriver!(No symbol) [0x7ff7f99b3be4]\n\tchromedriver!(No symbol) [0x7ff7f99b2334]\n\tchromedriver!(No symbol) [0x7ff7f99b1b0b]\n\tchromedriver!(No symbol) [0x7ff7f99b17c1]\n\tchromedriver!(No symbol) [0x7ff7f99af490]\n\tchromedriver!(No symbol) [0x7ff7f99afc02]\n\tchromedriver!(No symbol) [0x7ff7f99c8d67]\n\tchromedriver!(No symbol) [0x7ff7f9a70994]\n\tchromedriver!(No symbol) [0x7ff7f9a493ea]\n\tchromedriver!(No symbol) [0x7ff7f9a6fbea]\n\tchromedriver!(No symbol) [0x7ff7f9a11d02]\n\tchromedriver!(No symbol) [0x7ff7f9a12b13]\n\tchromedriver!GetHandleVerifier [0x7ff7fa0a1411+425e71]\n\tchromedriver!GetHandleVerifier [0x7ff7fa0cca47+4514a7]\n\tchromedriver!GetHandleVerifier [0x7ff7fa0c094e+4453ae]\n\tchromedriver!GetHandleVerifier [0x7ff7f9d7bf6e+1009ce]\n\tchromedriver!(No symbol) [0x7ff7f9bb0a05]\n\tchromedriver!(No symbol) [0x7ff7f9babcf4]\n\tchromedriver!(No symbol) [0x7ff7f9babe84]\n\tchromedriver!(No symbol) [0x7ff7f9b966ac]\n\tKERNEL32!BaseThreadInitThunk [0x7ff8ad407374+14]\n\tntdll!RtlUserThreadStart [0x7ff8aee7cc91+21]\n",
+      "evidence": []
+    }
+  ],
+  "generated_at": "2026-09-23T06:04:30.624767+00:00"
+}

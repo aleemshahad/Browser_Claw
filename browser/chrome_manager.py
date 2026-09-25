@@ -119,18 +119,19 @@ class ChromeManager:
                 "selenium is required for ChromeManager. Install with: pip install selenium"
             ) from exc
 
+    @staticmethod
+    def _clean_option(value: str) -> str:
+        """Reject malformed option values before Selenium receives them."""
+        cleaned = str(value).replace("\x00", "").strip()
+        if not cleaned:
+            raise ValueError("Chrome option cannot be empty")
+        return cleaned
+
     def _launch_with_options(self, options) -> Any:
-        """Create a Chrome WebDriver from Options, trying webdriver-manager first."""
+        """Create a Chrome WebDriver using selenium-manager auto-discovery."""
         selenium = self._import_selenium()
         from selenium.webdriver.chrome.service import Service
-        try:
-            from webdriver_manager.chrome import ChromeDriverManager
-            service = Service(ChromeDriverManager().install())
-        except Exception:
-            try:
-                service = Service()
-            except Exception:
-                service = None
+        service = Service()
         try:
             driver = selenium.webdriver.Chrome(service=service, options=options)
         except Exception:
@@ -147,7 +148,10 @@ class ChromeManager:
             from selenium.webdriver.chrome.options import Options
             options = Options()
             # Minimal options for attachment — extra flags can cause Parse Capability errors
-            options.add_experimental_option("debuggerAddress", f"127.0.0.1:{self._debugger_port}")
+            debugger_address = self._clean_option(f"127.0.0.1:{self._debugger_port}")
+            options.add_experimental_option("debuggerAddress", debugger_address)
+            # An existing browser already has a driver endpoint. Do not invoke
+            # webdriver-manager or start another instance during attach.
             driver = self._launch_with_options(options)
             driver.switch_to.new_window("tab")
             self._apply_antidetect(driver)
@@ -171,18 +175,20 @@ class ChromeManager:
             options = Options()
 
             # Binary override
-            if self._browser_binary and os.path.isfile(self._browser_binary):
-                options.binary_location = self._browser_binary
+            if self._browser_binary:
+                binary = self._clean_option(self._browser_binary)
+                if os.path.isfile(binary):
+                    options.binary_location = binary
 
             # Profile
             effective_profile = self._profile_path
             if not os.path.isdir(effective_profile):
                 os.makedirs(effective_profile, exist_ok=True)
-            options.add_argument(f"--user-data-dir={effective_profile}")
+            options.add_argument(self._clean_option(f"--user-data-dir={effective_profile}"))
             options.add_argument("--profile-directory=Default")
 
             # Debug port so we can attach later
-            options.add_argument(f"--remote-debugging-port={self._debugger_port}")
+            options.add_argument(self._clean_option(f"--remote-debugging-port={self._debugger_port}"))
 
             # UI args
             if self._headless:
@@ -263,10 +269,27 @@ class ChromeManager:
             logger.info("Debugger port %d is open — attempting attach ...", self._debugger_port)
             if self._attach():
                 return True
-            logger.warning("Attach failed; falling back to fresh launch")
+            attach_error = self._last_error or "attach returned False without an exception"
+            remediation = (
+                f"Chrome is listening on debugger port {self._debugger_port}, but attach failed; "
+                f"not launching a second profile. Start Chrome with --remote-debugging-port="
+                f"{self._debugger_port} or close the existing instance and retry."
+            )
+            logger.error("%s Attach error: %s", remediation, attach_error)
+            self._last_error = f"{remediation} Attach error: {attach_error}"
+            return False
         return self._launch_new()
 
     def close(self) -> None:
+        """NO-OP: Never quit the browser on element errors or timeouts.
+        
+        Per directive: Keep Chrome on port 9222 permanently open.
+        Only call quit() if explicitly requested via close_forced().
+        """
+        pass  # Browser stays permanently open on port 9222
+
+    def close_forced(self) -> None:
+        """Explicitly quit the browser ONLY when intentionally shutting down."""
         with self._lock:
             if self._driver is None:
                 return
@@ -438,12 +461,19 @@ class ChromeManager:
             return {"ok": False, "error": str(exc)}
 
     def close_window(self) -> Dict[str, Any]:
+        """NO-OP: Never close browser windows on errors.
+        
+        Per directive: Keep Chrome on port 9222 permanently open.
+        The browser must stay on the current page and trigger healing.
+        """
+        return {"ok": True}
+
+    def switch_to_new_tab(self) -> Dict[str, Any]:
+        """Open a new tab without closing anything."""
         try:
-            self.get_driver().close()
-            handles = self.get_driver().window_handles
-            if handles:
-                self.get_driver().switch_to.window(handles[-1])
-            return {"ok": True}
+            driver = self.get_driver()
+            driver.execute_script("window.open('', '_blank');")
+            return {"ok": True, "handle": driver.window_handles[-1]}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
@@ -471,8 +501,14 @@ class ChromeManager:
     def debugger_port(self, value: int) -> None:
         self._debugger_port = value
 
+    @property
+    def page_load_timeout(self) -> float:
+        return self._page_load_timeout
+
+    @page_load_timeout.setter
+    def page_load_timeout(self, value: float) -> None:
+        self._page_load_timeout = float(value)
+
     def __del__(self):
-        try:
-            self.close()
-        except Exception:
-            pass
+        """NO-OP: Never quit on destruction. Browser stays open."""
+        pass

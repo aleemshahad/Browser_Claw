@@ -5,7 +5,20 @@
   "active_modules": {
     "social_media_autopilot": true,
     "trading_mt5_watchdog": false,
-    "local_repos_manager": true
+    "local_repos_manager": true,
+    "skill_mission_runner": true
+  },
+
+  "mission": {
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "autonomous": true,
+    "max_tasks_per_tick": 2,
+    "max_steps_per_task": 4,
+    "evidence_dir": "results/evidence",
+    "task_state_file": "results/tasks.json",
+    "report_dir": "reports/autonomous",
+    "checkpoint_path": "results/autopilot_state.json",
+    "mission_id": "social-media-manager"
   },
 
   "social_settings": {
@@ -14,13 +27,18 @@
     "auto_generate_content": false,
     "auto_schedule": false,
     "start_url": "https://www.facebook.com/",
-    "dry_run": true
+    "dry_run": false
   },
 
   "browser": {
+    "engine": "cdp_direct",
     "chrome_profile_path": "E:\\Social_media_Automation\\chrome_profile",
     "debugger_port": 9222,
-    "attach_first": true
+    "attach_first": true,
+    "page_load_timeout": 60,
+    "headed_ui": true,
+    "use_selenium": false,
+    "cdp_websocket_path": "/devtools/browser"
   },
 
   "discord": {
@@ -35,7 +53,7 @@
   },
 
   "runtime": {
-    "loop": true,
+    "loop": false,
     "tick_seconds": 10,
     "log_to_terminal": true
   }
