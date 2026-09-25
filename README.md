@@ -29,7 +29,17 @@ whose toggle is set to `true`.
   "active_modules": {
     "social_media_autopilot": true,
     "trading_mt5_watchdog": false,
-    "local_repos_manager": true
+    "local_repos_manager": true,
+    "skill_mission_runner": true
+  },
+  "mission": {
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "autonomous": true,
+    "max_tasks_per_tick": 2,
+    "max_steps_per_task": 4,
+    "evidence_dir": "results/evidence",
+    "task_state_file": "results/tasks.json",
+    "report_dir": "reports/autonomous"
   },
   "social_settings": {
     "platforms": ["facebook", "linkedin"],
@@ -63,8 +73,12 @@ Key toggles:
 | Key | Effect |
 |-----|--------|
 | `social_media_autopilot` | Launch Chrome, navigate `start_url`, observe title — respects `dry_run` |
+| `skill_mission_runner` | Autonomous role → skills → tasks → real Selenium → frozen V0.6 brain → evidence → report loop (stateful across ticks) |
 | `local_repos_manager` | List-check configured roots via SystemOSWorker |
 | `trading_mt5_watchdog` | Placeholder; logs status but never imports MT5 |
+| `mission.role` | Role loaded from `config/default_config.json` |
+| `mission.max_tasks_per_tick` | How many ready tasks the skill mission executes per tick |
+| `mission.max_steps_per_task` | Max real browser steps per task before the outcome is reported |
 | `runtime.loop` | `true` = continuous loop, `false` = single pass then exit |
 | `runtime.tick_seconds` | Delay between full cycles |
 | `fail_safe.max_retries` | Per-module retry threshold before alert |
@@ -106,6 +120,11 @@ python main.py --legacy --role "SOCIAL MEDIA MANAGER"
 
 ## Current Status
 
+- The autonomous production path is `main.py` → `skill_mission_runner` → role
+  → skills → tasks → planner → real Selenium (attach port 9222 or auto-launch)
+  → real observation → frozen V0.6 brain (read-only) → real action → real
+  verification → evidence → follow-up → honest report. Publishing/scheduling is
+  approval-gated and never claimed as success (NOT_VERIFIED / BLOCKED).
 - V0.7 provides the real-browser mission environment and deterministic rule-based policy.
 - V0.8 trains a Double-DQN policy directly against the real browser environment.
 - The validated V0.8 model is stored at `models/nexus_brain_v08.json`.
@@ -153,9 +172,17 @@ python -c "from core.state_manager import SystemStateManager; SystemStateManager
 ## Test Suite
 
 ```powershell
-python -m pytest tests/test_skill_system.py -v
+# Local logic suites (no browser required)
+python -m pytest tests/test_skill_system.py tests/test_phase1_runtime.py `
+  tests/test_mission_runner.py tests/test_selenium_worker.py `
+  tests/test_external_services.py -q
+
+# Standalone low-RAM pipeline check (script, exits non-zero on failure)
 python tests/test_low_ram_pipeline.py
 ```
+
+The real-browser validation results live in
+`reports/SELENIUM_VALIDATION.md` (REAL VERIFIED / NOT VERIFIED / FAILED).
 
 Compile all active packages without executing browser missions:
 

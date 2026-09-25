@@ -1,0 +1,400 @@
+[
+  {
+    "id": "observe-facebook",
+    "mission_id": "social-media-manager",
+    "skill_id": "observe_platform_page",
+    "title": "Observe Facebook page state",
+    "description": "Navigate a real platform page and record genuine page state.",
+    "objective": "real browser page observation",
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "priority": 95,
+    "status": "RUNNING",
+    "dependencies": [],
+    "inputs": {
+      "platform": "facebook",
+      "url": "https://www.facebook.com/"
+    },
+    "created_at": "2026-09-22T16:24:43.708646+00:00",
+    "started_at": "2026-09-22T16:24:43.723318+00:00",
+    "completed_at": null,
+    "retry_count": 0,
+    "max_retries": 1,
+    "result": null,
+    "evidence": [],
+    "error": null,
+    "reward": 0.0,
+    "next_action": "observation_captured",
+    "parent_task_id": null
+  },
+  {
+    "id": "inspect-facebook",
+    "mission_id": "social-media-manager",
+    "skill_id": "inspect_platform_state",
+    "title": "Inspect Facebook account state",
+    "description": "Inspect the authentication/connection state of a real platform account.",
+    "objective": "account connection inspection",
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "priority": 90,
+    "status": "READY",
+    "dependencies": [
+      "observe-facebook"
+    ],
+    "inputs": {
+      "platform": "facebook",
+      "url": "https://www.facebook.com/"
+    },
+    "created_at": "2026-09-22T16:24:43.713678+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "retry_count": 0,
+    "max_retries": 1,
+    "result": null,
+    "evidence": [],
+    "error": null,
+    "reward": 0.0,
+    "next_action": "connected account state observed",
+    "parent_task_id": null
+  },
+  {
+    "id": "observe-linkedin",
+    "mission_id": "social-media-manager",
+    "skill_id": "observe_platform_page",
+    "title": "Observe Linkedin page state",
+    "description": "Navigate a real platform page and record genuine page state.",
+    "objective": "real browser page observation",
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "priority": 95,
+    "status": "READY",
+    "dependencies": [],
+    "inputs": {
+      "platform": "linkedin",
+      "url": "https://www.linkedin.com/"
+    },
+    "created_at": "2026-09-22T16:24:43.713678+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "retry_count": 0,
+    "max_retries": 1,
+    "result": null,
+    "evidence": [],
+    "error": null,
+    "reward": 0.0,
+    "next_action": "observation_captured",
+    "parent_task_id": null
+  },
+  {
+    "id": "inspect-linkedin",
+    "mission_id": "social-media-manager",
+    "skill_id": "inspect_platform_state",
+    "title": "Inspect Linkedin account state",
+    "description": "Inspect the authentication/connection state of a real platform account.",
+    "objective": "account connection inspection",
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "priority": 90,
+    "status": "READY",
+    "dependencies": [
+      "observe-linkedin"
+    ],
+    "inputs": {
+      "platform": "linkedin",
+      "url": "https://www.linkedin.com/"
+    },
+    "created_at": "2026-09-22T16:24:43.713678+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "retry_count": 0,
+    "max_retries": 1,
+    "result": null,
+    "evidence": [],
+    "error": null,
+    "reward": 0.0,
+    "next_action": "connected account state observed",
+    "parent_task_id": null
+  },
+  {
+    "id": "observe-instagram",
+    "mission_id": "social-media-manager",
+    "skill_id": "observe_platform_page",
+    "title": "Observe Instagram page state",
+    "description": "Navigate a real platform page and record genuine page state.",
+    "objective": "real browser page observation",
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "priority": 95,
+    "status": "READY",
+    "dependencies": [],
+    "inputs": {
+      "platform": "instagram",
+      "url": "https://www.instagram.com/"
+    },
+    "created_at": "2026-09-22T16:24:43.713678+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "retry_count": 0,
+    "max_retries": 1,
+    "result": null,
+    "evidence": [],
+    "error": null,
+    "reward": 0.0,
+    "next_action": "observation_captured",
+    "parent_task_id": null
+  },
+  {
+    "id": "inspect-instagram",
+    "mission_id": "social-media-manager",
+    "skill_id": "inspect_platform_state",
+    "title": "Inspect Instagram account state",
+    "description": "Inspect the authentication/connection state of a real platform account.",
+    "objective": "account connection inspection",
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "priority": 90,
+    "status": "READY",
+    "dependencies": [
+      "observe-instagram"
+    ],
+    "inputs": {
+      "platform": "instagram",
+      "url": "https://www.instagram.com/"
+    },
+    "created_at": "2026-09-22T16:24:43.713678+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "retry_count": 0,
+    "max_retries": 1,
+    "result": null,
+    "evidence": [],
+    "error": null,
+    "reward": 0.0,
+    "next_action": "connected account state observed",
+    "parent_task_id": null
+  },
+  {
+    "id": "social_media_manager-research_content_topics",
+    "mission_id": "social-media-manager",
+    "skill_id": "research_content_topics",
+    "title": "Research content topics",
+    "description": "Derive topic candidates from real recorded page observations.",
+    "objective": "content research",
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "priority": 85,
+    "status": "READY",
+    "dependencies": [
+      "observe-facebook",
+      "observe-linkedin",
+      "observe-instagram"
+    ],
+    "inputs": {
+      "platforms": [
+        "facebook",
+        "linkedin",
+        "instagram"
+      ]
+    },
+    "created_at": "2026-09-22T16:24:43.713678+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "retry_count": 0,
+    "max_retries": 1,
+    "result": null,
+    "evidence": [],
+    "error": null,
+    "reward": 0.0,
+    "next_action": "sources recorded",
+    "parent_task_id": null
+  },
+  {
+    "id": "social_media_manager-monitor_engagement",
+    "mission_id": "social-media-manager",
+    "skill_id": "monitor_engagement",
+    "title": "Monitor engagement",
+    "description": "Collect available real engagement metrics from the platform.",
+    "objective": "analytics",
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "priority": 80,
+    "status": "READY",
+    "dependencies": [
+      "observe-facebook",
+      "observe-linkedin",
+      "observe-instagram"
+    ],
+    "inputs": {
+      "platforms": [
+        "facebook",
+        "linkedin",
+        "instagram"
+      ]
+    },
+    "created_at": "2026-09-22T16:24:43.713678+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "retry_count": 0,
+    "max_retries": 1,
+    "result": null,
+    "evidence": [],
+    "error": null,
+    "reward": 0.0,
+    "next_action": "engagement metrics timestamped",
+    "parent_task_id": null
+  },
+  {
+    "id": "social_media_manager-create_content_plan",
+    "mission_id": "social-media-manager",
+    "skill_id": "create_content_plan",
+    "title": "Create content plan",
+    "description": "Turn research into a bounded content calendar.",
+    "objective": "content planning",
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "priority": 75,
+    "status": "READY",
+    "dependencies": [
+      "social_media_manager-research_content_topics"
+    ],
+    "inputs": {
+      "platforms": [
+        "facebook",
+        "linkedin",
+        "instagram"
+      ]
+    },
+    "created_at": "2026-09-22T16:24:43.713678+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "retry_count": 0,
+    "max_retries": 1,
+    "result": null,
+    "evidence": [],
+    "error": null,
+    "reward": 0.0,
+    "next_action": "plan covers requested period",
+    "parent_task_id": null
+  },
+  {
+    "id": "social_media_manager-create_content_batch",
+    "mission_id": "social-media-manager",
+    "skill_id": "create_content_batch",
+    "title": "Create content batch",
+    "description": "Prepare a reviewable set of draft posts from the plan.",
+    "objective": "content preparation",
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "priority": 70,
+    "status": "READY",
+    "dependencies": [
+      "social_media_manager-create_content_plan"
+    ],
+    "inputs": {
+      "platforms": [
+        "facebook",
+        "linkedin",
+        "instagram"
+      ]
+    },
+    "created_at": "2026-09-22T16:24:43.713678+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "retry_count": 0,
+    "max_retries": 1,
+    "result": null,
+    "evidence": [],
+    "error": null,
+    "reward": 0.0,
+    "next_action": "drafts pass validation",
+    "parent_task_id": null
+  },
+  {
+    "id": "social_media_manager-analyze_social_performance",
+    "mission_id": "social-media-manager",
+    "skill_id": "analyze_social_performance",
+    "title": "Analyze social performance",
+    "description": "Analyze real recorded observations and identify follow-ups.",
+    "objective": "analytics",
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "priority": 65,
+    "status": "READY",
+    "dependencies": [
+      "observe-facebook",
+      "observe-linkedin",
+      "observe-instagram"
+    ],
+    "inputs": {
+      "platforms": [
+        "facebook",
+        "linkedin",
+        "instagram"
+      ]
+    },
+    "created_at": "2026-09-22T16:24:43.713678+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "retry_count": 0,
+    "max_retries": 1,
+    "result": null,
+    "evidence": [],
+    "error": null,
+    "reward": 0.0,
+    "next_action": "analysis linked to real observations",
+    "parent_task_id": null
+  },
+  {
+    "id": "social_media_manager-generate_social_report",
+    "mission_id": "social-media-manager",
+    "skill_id": "generate_social_report",
+    "title": "Generate social report",
+    "description": "Produce a structured role report from recorded task state.",
+    "objective": "reporting",
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "priority": 60,
+    "status": "READY",
+    "dependencies": [
+      "social_media_manager-analyze_social_performance"
+    ],
+    "inputs": {
+      "platforms": [
+        "facebook",
+        "linkedin",
+        "instagram"
+      ]
+    },
+    "created_at": "2026-09-22T16:24:43.713678+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "retry_count": 0,
+    "max_retries": 1,
+    "result": null,
+    "evidence": [],
+    "error": null,
+    "reward": 0.0,
+    "next_action": "report persisted",
+    "parent_task_id": null
+  },
+  {
+    "id": "social_media_manager-schedule_social_post",
+    "mission_id": "social-media-manager",
+    "skill_id": "schedule_social_post",
+    "title": "Schedule social post",
+    "description": "Schedule approved content through a real platform adapter.",
+    "objective": "publishing preparation",
+    "role": "SOCIAL_MEDIA_MANAGER",
+    "priority": 40,
+    "status": "READY",
+    "dependencies": [
+      "social_media_manager-create_content_batch"
+    ],
+    "inputs": {
+      "platforms": [
+        "facebook",
+        "linkedin",
+        "instagram"
+      ]
+    },
+    "created_at": "2026-09-22T16:24:43.713678+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "retry_count": 0,
+    "max_retries": 1,
+    "result": null,
+    "evidence": [],
+    "error": null,
+    "reward": 0.0,
+    "next_action": "schedule confirmation verified on platform",
+    "parent_task_id": null
+  }
+]

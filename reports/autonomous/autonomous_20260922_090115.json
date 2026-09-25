@@ -1,0 +1,187 @@
+{
+  "role": {
+    "role_id": "social_media_manager",
+    "name": "SOCIAL_MEDIA_MANAGER",
+    "description": "Professional role: SOCIAL_MEDIA_MANAGER",
+    "mission": "Advance the role objectives with verified evidence.",
+    "responsibilities": [
+      "content operations",
+      "audience research",
+      "analytics",
+      "reporting"
+    ],
+    "objectives": [
+      "Analyze current social media state",
+      "Build monthly content plan",
+      "Monitor engagement analytics",
+      "Generate performance report"
+    ],
+    "available_skills": [
+      "observe_platform_page",
+      "inspect_platform_state",
+      "research_content_topics",
+      "create_content_plan",
+      "create_content_batch",
+      "schedule_social_post",
+      "monitor_engagement",
+      "analyze_social_performance",
+      "generate_social_report"
+    ],
+    "preferred_platforms": [],
+    "capabilities": [
+      "navigate",
+      "observe",
+      "extract data",
+      "report"
+    ],
+    "success_metrics": [
+      "verified evidence for each completed task",
+      "no duplicate scheduled work"
+    ],
+    "constraints": [
+      "never bypass authentication or CAPTCHA",
+      "do not publish without approval"
+    ],
+    "approval_required": [
+      "publishing",
+      "deleting content",
+      "account changes"
+    ],
+    "reporting_requirements": []
+  },
+  "tasks": {
+    "PENDING": 0,
+    "READY": 0,
+    "RUNNING": 0,
+    "BLOCKED": 10,
+    "COMPLETED": 1,
+    "FAILED": 2,
+    "RETRYING": 0,
+    "SKIPPED": 0,
+    "SIMULATED": 0,
+    "NOT_VERIFIED": 1,
+    "CANCELLED": 0
+  },
+  "metrics": {
+    "tasks_total": 14,
+    "tasks_completed": 1,
+    "tasks_failed": 2,
+    "tasks_blocked": 10,
+    "success_rate": 0.07142857142857142,
+    "retries": 0,
+    "follow_up_tasks": 1
+  },
+  "events": [
+    {
+      "task_id": "observe-facebook",
+      "skill_id": "observe_platform_page",
+      "plan": {
+        "task_id": "observe-facebook",
+        "skill_id": "observe_platform_page",
+        "skill": "Observe platform page state",
+        "objective": "real browser page observation",
+        "steps": [
+          "observe the real current browser state",
+          "execute a real Selenium action: navigate/search_text/search_aria/scroll/click/type",
+          "capture real evidence (screenshot + observation JSON)",
+          "verify the intended outcome against the actual page"
+        ],
+        "success_condition": [
+          "observation_captured",
+          "evidence_saved"
+        ]
+      },
+      "verified": false,
+      "follow_up": null,
+      "reward": -1.0,
+      "status": "FAILED",
+      "result": "Browser navigation failed: Message: timeout: Timed out receiving message from renderer: 23.201\n  (Session info: chrome=153.0.8010.52)\nStacktrace:\n\tchromedriver!GetHandleVerifier [0x7ff7b61f1035+5a95]\n\tchromedriver!(No symbol) [0x7ff7b6112c70]\n\tchromedriver!(No symbol) [0x7ff7b5f34a7d]\n\tchromedriver!(No symbol) [0x7ff7b5f21ad9]\n\tchromedriver!(No symbol) [0x7ff7b5f217c1]\n\tchromedriver!(No symbol) [0x7ff7b5f1f490]\n\tchromedriver!(No symbol) [0x7ff7b5f1fddf]\n\tchromedriver!(No symbol) [0x7ff7b5f2f2ba]\n\tchromedriver!(No symbol) [0x7ff7b5f45b17]\n\tchromedriver!(No symbol) [0x7ff7b5f4da4a]\n\tchromedriver!(No symbol) [0x7ff7b5f205a1]\n\tchromedriver!(No symbol) [0x7ff7b5f45845]\n\tchromedriver!(No symbol) [0x7ff7b5fdff57]\n\tchromedriver!(No symbol) [0x7ff7b5f81d02]\n\tchromedriver!(No symbol) [0x7ff7b5f82b13]\n\tchromedriver!GetHandleVerifier [0x7ff7b6611411+425e71]\n\tchromedriver!GetHandleVerifier [0x7ff7b663ca47+4514a7]\n\tchromedriver!GetHandleVerifier [0x7ff7b663094e+4453ae]\n\tchromedriver!GetHandleVerifier [0x7ff7b62ebf6e+1009ce]\n\tchromedriver!(No symbol) [0x7ff7b6120a05]\n\tchromedriver!(No symbol) [0x7ff7b611bcf4]\n\tchromedriver!(No symbol) [0x7ff7b611be84]\n\tchromedriver!(No symbol) [0x7ff7b61066ac]\n\tKERNEL32!BaseThreadInitThunk [0x7ff8a3437374+14]\n\tntdll!RtlUserThreadStart [0x7ff8a357cc91+21]\n",
+      "evidence": []
+    },
+    {
+      "task_id": "observe-linkedin",
+      "skill_id": "observe_platform_page",
+      "plan": {
+        "task_id": "observe-linkedin",
+        "skill_id": "observe_platform_page",
+        "skill": "Observe platform page state",
+        "objective": "real browser page observation",
+        "steps": [
+          "observe the real current browser state",
+          "execute a real Selenium action: navigate/search_text/search_aria/scroll/click/type",
+          "capture real evidence (screenshot + observation JSON)",
+          "verify the intended outcome against the actual page"
+        ],
+        "success_condition": [
+          "observation_captured",
+          "evidence_saved"
+        ]
+      },
+      "verified": false,
+      "follow_up": null,
+      "reward": -1.0,
+      "status": "FAILED",
+      "result": "Browser navigation failed: Message: timeout: Timed out receiving message from renderer: 25.137\n  (Session info: chrome=153.0.8010.52)\nStacktrace:\n\tchromedriver!GetHandleVerifier [0x7ff7b61f1035+5a95]\n\tchromedriver!(No symbol) [0x7ff7b6112c70]\n\tchromedriver!(No symbol) [0x7ff7b5f34a7d]\n\tchromedriver!(No symbol) [0x7ff7b5f21ad9]\n\tchromedriver!(No symbol) [0x7ff7b5f217c1]\n\tchromedriver!(No symbol) [0x7ff7b5f1f490]\n\tchromedriver!(No symbol) [0x7ff7b5f1fddf]\n\tchromedriver!(No symbol) [0x7ff7b5f2f2ba]\n\tchromedriver!(No symbol) [0x7ff7b5f45b17]\n\tchromedriver!(No symbol) [0x7ff7b5f4da4a]\n\tchromedriver!(No symbol) [0x7ff7b5f205a1]\n\tchromedriver!(No symbol) [0x7ff7b5f45845]\n\tchromedriver!(No symbol) [0x7ff7b5fdff57]\n\tchromedriver!(No symbol) [0x7ff7b5f81d02]\n\tchromedriver!(No symbol) [0x7ff7b5f82b13]\n\tchromedriver!GetHandleVerifier [0x7ff7b6611411+425e71]\n\tchromedriver!GetHandleVerifier [0x7ff7b663ca47+4514a7]\n\tchromedriver!GetHandleVerifier [0x7ff7b663094e+4453ae]\n\tchromedriver!GetHandleVerifier [0x7ff7b62ebf6e+1009ce]\n\tchromedriver!(No symbol) [0x7ff7b6120a05]\n\tchromedriver!(No symbol) [0x7ff7b611bcf4]\n\tchromedriver!(No symbol) [0x7ff7b611be84]\n\tchromedriver!(No symbol) [0x7ff7b61066ac]\n\tKERNEL32!BaseThreadInitThunk [0x7ff8a3437374+14]\n\tntdll!RtlUserThreadStart [0x7ff8a357cc91+21]\n",
+      "evidence": []
+    },
+    {
+      "task_id": "observe-instagram",
+      "skill_id": "observe_platform_page",
+      "plan": {
+        "task_id": "observe-instagram",
+        "skill_id": "observe_platform_page",
+        "skill": "Observe platform page state",
+        "objective": "real browser page observation",
+        "steps": [
+          "observe the real current browser state",
+          "execute a real Selenium action: navigate/search_text/search_aria/scroll/click/type",
+          "capture real evidence (screenshot + observation JSON)",
+          "verify the intended outcome against the actual page"
+        ],
+        "success_condition": [
+          "observation_captured",
+          "evidence_saved"
+        ]
+      },
+      "verified": true,
+      "follow_up": null,
+      "reward": 1.0,
+      "status": "COMPLETED",
+      "result": "Real page observed: platform=instagram url=https://www.instagram.com/ title=Instagram readyState=complete",
+      "evidence": [
+        "E:\\NEXUS_Tiny_Automation_Brain\\results\\evidence\\observe-instagram\\20260922T090107_038920_step0\\observation.json",
+        "E:\\NEXUS_Tiny_Automation_Brain\\results\\evidence\\observe-instagram\\20260922T090107_038920_step0\\page.png"
+      ]
+    },
+    {
+      "task_id": "inspect-instagram",
+      "skill_id": "inspect_platform_state",
+      "plan": {
+        "task_id": "inspect-instagram",
+        "skill_id": "inspect_platform_state",
+        "skill": "Inspect connected account state",
+        "objective": "account connection inspection",
+        "steps": [
+          "prerequisites satisfied: observe_platform_page",
+          "observe the real current browser state",
+          "execute a real Selenium action: navigate/search_text/search_aria/scroll/click/type",
+          "capture real evidence (screenshot + observation JSON)",
+          "verify the intended outcome against the actual page"
+        ],
+        "success_condition": [
+          "connected account state observed"
+        ]
+      },
+      "verified": false,
+      "follow_up": "inspect-instagram-followup-b7d0de",
+      "reward": 0.0,
+      "status": "NOT_VERIFIED",
+      "result": "Account inspection blocked by authentication wall for instagram: login markers in page text: ['password', 'forgot password']",
+      "evidence": [
+        "E:\\NEXUS_Tiny_Automation_Brain\\results\\evidence\\inspect-instagram\\20260922T090115_000130_step0\\observation.json",
+        "E:\\NEXUS_Tiny_Automation_Brain\\results\\evidence\\inspect-instagram\\20260922T090115_000130_step0\\page.png"
+      ]
+    }
+  ],
+  "generated_at": "2026-09-22T09:01:15.180319+00:00"
+}

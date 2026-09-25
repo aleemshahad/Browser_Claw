@@ -127,17 +127,11 @@ class ChromeManager:
             raise ValueError("Chrome option cannot be empty")
         return cleaned
 
-    def _launch_with_options(self, options, use_webdriver_manager: bool = True) -> Any:
-        """Create a Chrome WebDriver, optionally using webdriver-manager."""
+    def _launch_with_options(self, options) -> Any:
+        """Create a Chrome WebDriver using selenium-manager auto-discovery."""
         selenium = self._import_selenium()
         from selenium.webdriver.chrome.service import Service
-        service = None
-        if use_webdriver_manager:
-            try:
-                from webdriver_manager.chrome import ChromeDriverManager
-                service = Service(ChromeDriverManager().install())
-            except Exception:
-                service = Service()
+        service = Service()
         try:
             driver = selenium.webdriver.Chrome(service=service, options=options)
         except Exception:
@@ -158,7 +152,7 @@ class ChromeManager:
             options.add_experimental_option("debuggerAddress", debugger_address)
             # An existing browser already has a driver endpoint. Do not invoke
             # webdriver-manager or start another instance during attach.
-            driver = self._launch_with_options(options, use_webdriver_manager=False)
+            driver = self._launch_with_options(options)
             driver.switch_to.new_window("tab")
             self._apply_antidetect(driver)
             self._driver = driver
@@ -287,6 +281,15 @@ class ChromeManager:
         return self._launch_new()
 
     def close(self) -> None:
+        """NO-OP: Never quit the browser on element errors or timeouts.
+        
+        Per directive: Keep Chrome on port 9222 permanently open.
+        Only call quit() if explicitly requested via close_forced().
+        """
+        pass  # Browser stays permanently open on port 9222
+
+    def close_forced(self) -> None:
+        """Explicitly quit the browser ONLY when intentionally shutting down."""
         with self._lock:
             if self._driver is None:
                 return
@@ -458,12 +461,19 @@ class ChromeManager:
             return {"ok": False, "error": str(exc)}
 
     def close_window(self) -> Dict[str, Any]:
+        """NO-OP: Never close browser windows on errors.
+        
+        Per directive: Keep Chrome on port 9222 permanently open.
+        The browser must stay on the current page and trigger healing.
+        """
+        return {"ok": True}
+
+    def switch_to_new_tab(self) -> Dict[str, Any]:
+        """Open a new tab without closing anything."""
         try:
-            self.get_driver().close()
-            handles = self.get_driver().window_handles
-            if handles:
-                self.get_driver().switch_to.window(handles[-1])
-            return {"ok": True}
+            driver = self.get_driver()
+            driver.execute_script("window.open('', '_blank');")
+            return {"ok": True, "handle": driver.window_handles[-1]}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
@@ -491,8 +501,14 @@ class ChromeManager:
     def debugger_port(self, value: int) -> None:
         self._debugger_port = value
 
+    @property
+    def page_load_timeout(self) -> float:
+        return self._page_load_timeout
+
+    @page_load_timeout.setter
+    def page_load_timeout(self, value: float) -> None:
+        self._page_load_timeout = float(value)
+
     def __del__(self):
-        try:
-            self.close()
-        except Exception:
-            pass
+        """NO-OP: Never quit on destruction. Browser stays open."""
+        pass

@@ -1,0 +1,79 @@
+{
+  "role": {
+    "role_id": "social_media_manager",
+    "name": "SOCIAL_MEDIA_MANAGER",
+    "description": "Professional role: SOCIAL_MEDIA_MANAGER",
+    "mission": "Advance the role objectives with verified evidence.",
+    "responsibilities": [
+      "content operations",
+      "audience research",
+      "analytics",
+      "reporting"
+    ],
+    "objectives": [
+      "Analyze current social media state",
+      "Build monthly content plan",
+      "Monitor engagement analytics",
+      "Generate performance report"
+    ],
+    "available_skills": [
+      "observe_platform_page",
+      "inspect_platform_state",
+      "research_content_topics",
+      "create_content_plan",
+      "create_content_batch",
+      "schedule_social_post",
+      "monitor_engagement",
+      "analyze_social_performance",
+      "generate_social_report",
+      "generate_content_via_gemini",
+      "create_image_attachment",
+      "publish_facebook_post"
+    ],
+    "preferred_platforms": [],
+    "capabilities": [
+      "navigate",
+      "observe",
+      "extract data",
+      "report"
+    ],
+    "success_metrics": [
+      "verified evidence for each completed task",
+      "no duplicate scheduled work"
+    ],
+    "constraints": [
+      "never bypass authentication or CAPTCHA",
+      "do not publish without approval"
+    ],
+    "approval_required": [
+      "publishing",
+      "deleting content",
+      "account changes"
+    ],
+    "reporting_requirements": []
+  },
+  "tasks": {
+    "PENDING": 0,
+    "READY": 0,
+    "RUNNING": 0,
+    "BLOCKED": 13,
+    "COMPLETED": 0,
+    "FAILED": 3,
+    "RETRYING": 0,
+    "SKIPPED": 0,
+    "SIMULATED": 0,
+    "NOT_VERIFIED": 0,
+    "CANCELLED": 0
+  },
+  "metrics": {
+    "tasks_total": 16,
+    "tasks_completed": 0,
+    "tasks_failed": 3,
+    "tasks_blocked": 13,
+    "success_rate": 0.0,
+    "retries": 0,
+    "follow_up_tasks": 0
+  },
+  "events": [],
+  "generated_at": "2026-09-23T06:01:54.069561+00:00"
+}

@@ -23,6 +23,17 @@ _DEFAULTS: Dict[str, Any] = {
         "social_media_autopilot": False,
         "trading_mt5_watchdog": False,
         "local_repos_manager": False,
+        "skill_mission_runner": False,
+    },
+    "mission": {
+        "role": "SOCIAL_MEDIA_MANAGER",
+        "autonomous": True,
+        "max_tasks_per_tick": 2,
+        "max_steps_per_task": 4,
+        "evidence_dir": "results/evidence",
+        "task_state_file": "results/tasks.json",
+        "report_dir": "reports/autonomous",
+        "mission_id": "default-mission",
     },
     "social_settings": {
         "platforms": [],
@@ -129,6 +140,17 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
         logger.warning("runtime.tick_seconds invalid (%r) — using 10", tick)
         cfg["runtime"]["tick_seconds"] = 10
 
+    # mission.role must be a non-empty string
+    mission = cfg.setdefault("mission", {})
+    role = mission.get("role", "")
+    if not isinstance(role, str) or not role.strip():
+        logger.warning("mission.role invalid (%r) — defaulting to SOCIAL MEDIA MANAGER", role)
+        mission["role"] = "SOCIAL MEDIA MANAGER"
+    for key in ("max_tasks_per_tick", "max_steps_per_task"):
+        value = mission.get(key, 2 if key == "max_tasks_per_tick" else 4)
+        if not isinstance(value, int) or value <= 0:
+            mission[key] = 2 if key == "max_tasks_per_tick" else 4
+
     return cfg
 
 
@@ -162,6 +184,9 @@ def apply_browser_config_to_chrome_manager(cfg: Dict[str, Any]) -> None:
         port = browser_cfg.get("debugger_port")
         if port is not None:
             cm.debugger_port = int(port)
+        page_load_timeout = browser_cfg.get("page_load_timeout")
+        if page_load_timeout is not None:
+            cm.page_load_timeout = float(page_load_timeout)
         logger.info("ChromeManager config applied — profile=%s port=%d", cm.profile_path, cm.debugger_port)
     except Exception as exc:
         logger.warning("Failed to apply browser config to ChromeManager: %s", exc)

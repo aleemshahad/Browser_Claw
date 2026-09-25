@@ -91,6 +91,13 @@ class AutonomousRuntime:
                     if skill_result.status == "COMPLETED" and skill_result.verified:
                         self.tasks.complete(task, skill_result.result, skill_result.evidence,
                                             skill_result.reward)
+                    elif skill_result.status == "NOT_VERIFIED":
+                        self.tasks.mark_not_verified(task, skill_result.result,
+                                                     skill_result.evidence)
+                    elif skill_result.status == "BLOCKED":
+                        self.tasks.block(task, skill_result.result, skill_result.evidence)
+                    elif skill_result.status == "SIMULATED":
+                        self.tasks.simulate(task, skill_result.result, skill_result.evidence)
                     else:
                         self.tasks.fail(task, skill_result.result, skill_result.reward)
                     event = {"task_id": task["id"], "status": skill_result.status,

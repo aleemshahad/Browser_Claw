@@ -1,0 +1,78 @@
+{
+  "generated_at": "20260923T024912",
+  "plan_source": "results\\plans\\plan_20260923T024911.json",
+  "drafts": [
+    {
+      "platform": "linkedin",
+      "day": 1,
+      "topic": "linkedin",
+      "draft_caption": "Linkedin \u2014 29 words about the topic: insights, examples, and a question for the audience. [DRAFT \u2014 not published]",
+      "status": "draft"
+    },
+    {
+      "platform": "instagram",
+      "day": 2,
+      "topic": "meta",
+      "draft_caption": "Meta \u2014 17 words about the topic: insights, examples, and a question for the audience. [DRAFT \u2014 not published]",
+      "status": "draft"
+    },
+    {
+      "platform": "facebook",
+      "day": 3,
+      "topic": "post",
+      "draft_caption": "Post \u2014 17 words about the topic: insights, examples, and a question for the audience. [DRAFT \u2014 not published]",
+      "status": "draft"
+    },
+    {
+      "platform": "linkedin",
+      "day": 4,
+      "topic": "content",
+      "draft_caption": "Content \u2014 26 words about the topic: insights, examples, and a question for the audience. [DRAFT \u2014 not published]",
+      "status": "draft"
+    },
+    {
+      "platform": "instagram",
+      "day": 5,
+      "topic": "instagram",
+      "draft_caption": "Instagram \u2014 32 words about the topic: insights, examples, and a question for the audience. [DRAFT \u2014 not published]",
+      "status": "draft"
+    },
+    {
+      "platform": "facebook",
+      "day": 6,
+      "topic": "online",
+      "draft_caption": "Online \u2014 23 words about the topic: insights, examples, and a question for the audience. [DRAFT \u2014 not published]",
+      "status": "draft"
+    },
+    {
+      "platform": "linkedin",
+      "day": 7,
+      "topic": "status",
+      "draft_caption": "Status \u2014 23 words about the topic: insights, examples, and a question for the audience. [DRAFT \u2014 not published]",
+      "status": "draft"
+    },
+    {
+      "platform": "instagram",
+      "day": 8,
+      "topic": "indicator",
+      "draft_caption": "Indicator \u2014 32 words about the topic: insights, examples, and a question for the audience. [DRAFT \u2014 not published]",
+      "status": "draft"
+    },
+    {
+      "platform": "facebook",
+      "day": 9,
+      "topic": "active",
+      "draft_caption": "Active \u2014 23 words about the topic: insights, examples, and a question for the audience. [DRAFT \u2014 not published]",
+      "status": "draft"
+    },
+    {
+      "platform": "linkedin",
+      "day": 10,
+      "topic": "feed",
+      "draft_caption": "Feed \u2014 17 words about the topic: insights, examples, and a question for the audience. [DRAFT \u2014 not published]",
+      "status": "draft"
+    }
+  ],
+  "approved": false,
+  "note": "Drafts are local artifacts; publishing requires approval."
+}
