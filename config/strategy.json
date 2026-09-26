@@ -1,0 +1,35 @@
+{
+  "project_name": "Nexus Automation - Client Acquisition & Market Dominance Strategy",
+  "target_audience": {
+    "primary": "Digital Marketing Agencies, SEO Agency Owners, and E-commerce Founders",
+    "geography": "International (Global) & Local (Pakistan)"
+  },
+  "core_value_proposition": "Converting manual workflows, scraping tasks, and SEO backlink processes into 100% automated systems using Python, DrissionPage, and Chrome DevTools Protocol to bypass bot detection.",
+  "agent_directives": {
+    "role": "Growth & Automation Lead for Nexus Automation",
+    "objective": "Execute multi-channel noise-making and authority-building to attract high-paying premium clients."
+  },
+  "workflow_phases": [
+    {
+      "phase_id": 1,
+      "name": "Content Creation & Visual Proof",
+      "action_type": "Social Media Distribution",
+      "platforms": ["LinkedIn", "X (Twitter)", "Facebook"],
+      "execution_steps": [
+        "Share real-world Python automation problem solving (e.g. bypassing Cloudflare, automated SEO backlink audits).",
+        "Focus on practical technical authority and hours saved for agency owners."
+      ]
+    },
+    {
+      "phase_id": 2,
+      "name": "Strategic Commenting & Authority Positioning",
+      "action_type": "First Comment & Follow-up Engagement",
+      "platforms": ["LinkedIn", "X (Twitter)", "Facebook"],
+      "execution_steps": [
+        "Drop high-value follow-up technical comments on our own posts as the First-Comment CTA.",
+        "Highlight why direct WebSocket beats traditional ChromeDriver to bypass bot blocks.",
+        "Drive profile visits and inbound leads directly to DMs."
+      ]
+    }
+  ]
+}

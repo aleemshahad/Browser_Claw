@@ -7,10 +7,11 @@ action from discrete arms, executes it, and re-evaluates.
 Arms: WAIT, ESC_MODAL, SCROLL_DOWN, TRY_FALLBACK_LOCATOR, RELOAD.
 """
 
+import asyncio
 import json
 import logging
 import random
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from browser.cdp_engine import CDPEngine
 from core.sentinel import encode_context_state, ModalSentinel
@@ -88,6 +89,8 @@ class BanditSupervisor:
         self.step_rewards: Dict[int, float] = {}
         self.recovery_history: List[BanditDecision] = []
         self._failed_steps: List[int] = []
+        self._composer_selector: str = ""
+        self._last_post_url: str = ""
 
     async def execute_step(self, step: AtomicStep, step_idx: int) -> Dict[str, Any]:
         """Execute a single atomic step with bandit-guided recovery.
@@ -109,7 +112,9 @@ class BanditSupervisor:
 
             if passed:
                 reward = REWARD_POSITIVE
-                self.bandit.update(step_idx, result.get("state_vector", [0.0]*12), reward)
+                # No bandit update here: the bandit learns from RECOVERY arm
+                # outcomes (see the failure branch). Feeding it `step_idx` as
+                # an arm index overflowed arm_counts on the 6th step.
                 self.step_rewards[step_id] = reward
                 logger.info("Step %d PASSED on attempt %d, reward=%.1f", step_id, attempt, reward)
                 return {
@@ -149,6 +154,23 @@ class BanditSupervisor:
                 logger.info("Recovery: arm=%s, reward=%.1f", arm_name, reward)
             else:
                 logger.error("Step %d exhausted all retries (%d)", step_id, max_retries)
+                rescued = await self._doctor_rescue(action)
+                if rescued:
+                    retry = await self._try_execute(action, locators, payload, timeout)
+                    passed_after_rescue = (
+                        await self._check_assertion(retry, assertion)
+                        if assertion else retry.get("success", False)
+                    )
+                    if passed_after_rescue:
+                        self.step_rewards[step_id] = REWARD_POSITIVE
+                        logger.info("Step %d recovered by Doctor", step_id)
+                        return {
+                            "step_id": step_id,
+                            "status": "PASSED",
+                            "attempts": max_retries + 2,
+                            "reward": REWARD_POSITIVE,
+                            "result": retry,
+                        }
                 self.step_rewards[step_id] = REWARD_NEGATIVE
                 return {
                     "step_id": step_id,
@@ -169,20 +191,40 @@ class BanditSupervisor:
         if action == "CLICK":
             selector = locators[0].get("value", "") if locators else ""
             success = await self.cdp.click(selector)
-            return {"action": action, "success": success, "state_vector": state_vector}
+            return {
+                "action": action,
+                "success": success,
+                "selector": json.dumps(selector),
+                "state_vector": state_vector,
+            }
 
         elif action == "TYPE":
-            selector = locators[0].get("value", "") if locators else ""
+            # ENSURE_COMPOSER already proved which selector exists on this
+            # platform, so prefer it over the contract's generic guess (a
+            # dialog-scoped selector is wrong on feeds without a dialog).
+            selector = self._composer_selector or (
+                locators[0].get("value", "") if locators else ""
+            )
+            if not selector:
+                return {"action": action, "success": False, "state_vector": state_vector}
             text = payload.get("text", "")
             delay = payload.get("human_delay_ms", 50)
+            # Wipe the editor first so a retried TYPE replaces the draft instead
+            # of appending to it. LinkedIn's ProseMirror editor silently drops
+            # characters on a long paste, so a retry without this produced a
+            # doubled, garbled post that still read as "some text present".
+            try:
+                await self.cdp.clear_element(selector)
+            except Exception:
+                pass
             ok = await self.cdp.type_text(selector, text, delay)
             # Live read-back from the composer so VALUE_CONTAINS verifies the
             # caption really landed (no Enter -> no publish; safe).
             read_js = (
-                "(() => { const root = "
-                "document.querySelector(\"div[role='textbox'][contenteditable='true']\"); "
-                "if (!root) return ''; "
-                "const cn = root.querySelector(\".notranslate\") || root; "
+                "(() => { const root = document.querySelector("
+                + json.dumps(selector)
+                + "); if (!root) return ''; "
+                "const cn = root.querySelector('.notranslate') || root; "
                 "const parts = []; "
                 "cn.childNodes.forEach(n => { if (n.nodeType === 3) parts.push(n.textContent); "
                 "else parts.push(n.textContent || ''); }); "
@@ -190,10 +232,37 @@ class BanditSupervisor:
             )
             read_res = await self.cdp.eval_js(read_js)
             actual_text = read_res if isinstance(read_res, str) else ""
-            print(f"[DEBUG READBACK] Expected: '{text[:30]}' | Actually Read: '{actual_text[:120]}'")
+
+            # A rich-text editor can swallow characters on a long paste, so the
+            # read-back has to be compared, not just checked for non-emptiness.
+            # Retry internally a couple of times before letting the contract's
+            # own retry logic see a failure.
+            def _matches(found: str) -> bool:
+                if not found:
+                    return False
+                if found.strip() == text.strip():
+                    return True
+                # A rich editor may add trailing whitespace or a stray newline.
+                norm = " ".join(found.split())
+                return norm == " ".join(text.split())
+
+            for _ in range(2):
+                if _matches(actual_text):
+                    break
+                logger.warning(
+                    "TYPE read-back mismatch (%d vs %d chars), retyping",
+                    len(actual_text), len(text),
+                )
+                try:
+                    await self.cdp.clear_element(selector)
+                except Exception:
+                    pass
+                ok = await self.cdp.type_text(selector, text, delay)
+                read_res = await self.cdp.eval_js(read_js)
+                actual_text = read_res if isinstance(read_res, str) else ""
             return {
                 "action": action,
-                "success": ok and len(actual_text) > 0,
+                "success": ok and _matches(actual_text),
                 "text": actual_text,
                 "expected": text,
                 "state_vector": state_vector,
@@ -216,6 +285,60 @@ class BanditSupervisor:
                 "state_vector": state_vector,
             }
 
+        elif action == "POST":
+            platform = payload.get("platform", "facebook")
+            ok = await self._click_post(platform, timeout)
+            return {
+                "action": action,
+                "success": ok,
+                "state_vector": state_vector,
+            }
+
+        elif action == "ATTACH_BANNER":
+            platform = payload.get("platform", "facebook")
+            ok = await self._attach_banner(platform, payload.get("path", ""), timeout)
+            return {
+                "action": action,
+                "success": ok,
+                "state_vector": state_vector,
+            }
+
+        elif action == "CAPTURE_POST_URL":
+            url = await self._capture_post_url(
+                payload.get("platform", "facebook"), payload.get("text", "")
+            )
+            return {
+                "action": action,
+                "success": bool(url),
+                "url": url,
+                "state_vector": state_vector,
+            }
+
+        elif action == "POST_COMMENT":
+            platform = payload.get("platform", "facebook")
+            ok = await self._click_post_comment(
+                platform, payload.get("text", ""), timeout
+            )
+            return {
+                "action": action,
+                "success": ok,
+                "state_vector": state_vector,
+            }
+
+        elif action == "ASSERT_MISSING":
+            selector = locators[0].get("value", "") if locators else ""
+            if not selector:
+                return {"action": action, "success": True, "state_vector": state_vector}
+            exists = await self.cdp.eval_js(
+                f"!!document.querySelector({json.dumps(selector)})"
+            )
+            return {
+                "action": action,
+                "success": not bool(exists),
+                "selector": json.dumps(selector),
+                "state_vector": state_vector,
+            }
+
         elif action == "NAVIGATE":
             url = payload.get("url", "")
             wait_sec = float(payload.get("wait_sec", 3.0))
@@ -228,11 +351,18 @@ class BanditSupervisor:
             }
 
         elif action == "ENSURE_COMPOSER":
-            ok = await self._ensure_composer(timeout)
+            platform = payload.get("platform", "facebook")
+            ok = await self._ensure_composer(
+                timeout,
+                clear=bool(payload.get("clear", False)),
+                platform=platform,
+            )
             return {
                 "action": action,
                 "success": ok,
-                "selector": json.dumps('div[role="textbox"][contenteditable="true"]'),
+                "selector": json.dumps(
+                    getattr(self, "_composer_selector", "")
+                ),
                 "state_vector": state_vector,
             }
 
@@ -252,39 +382,164 @@ class BanditSupervisor:
 
         return {"action": action, "success": False, "state_vector": state_vector}
 
-    async def _ensure_composer(self, timeout: float) -> bool:
-        """Make sure the Facebook post composer exists and is open.
+    async def _ensure_composer(self, timeout: float, clear: bool = False,
+                              platform: str = "facebook") -> bool:
+        """Make sure the platform's composer exists and is open.
 
-        On the feed the composer is collapsed: the `contenteditable` textbox is
-        only injected into the DOM after the "Create a post" trigger is clicked.
-        We click it with a REAL CDP mouse event (React/FB ignores synthetic
-        JS MouseEvents) and then poll until the textbox is actually present.
+        On most feeds the composer is collapsed: the `contenteditable` textbox
+        is only injected into the DOM after the compose trigger is clicked. We
+        click with a REAL CDP mouse event (React ignores synthetic JS events)
+        and poll until the textbox actually appears.
+
+        With `clear=True` the box is emptied first so a re-run never appends
+        onto a previous draft.
         """
-        composer_sel = 'div[role="textbox"][contenteditable="true"]'
-        if await self.cdp.wait_for_selector(composer_sel, timeout_sec=2.0):
-            return True
+        from core.semantic_finder import find_composer
 
-        trigger_sels = [
-            'div[aria-label="Create a post"]',
-            '[aria-label="Create a post"]',
-            'div[role="button"][aria-label*="post" i]',
-            'div[contenteditable="true"][role="button"]',
-        ]
-        for sel in trigger_sels:
-            exists = await self.cdp.eval_js(
-                f"!!document.querySelector({json.dumps(sel)})"
+        composer_sel = await find_composer(self.cdp, timeout=max(timeout, 10.0))
+        if not composer_sel:
+            logger.warning("[%s] could not open a composer", platform)
+            return False
+
+        if clear:
+            await self._clear_composer(composer_sel)
+        self._composer_selector = composer_sel
+        return True
+
+    async def _clear_composer(self, composer_sel: str) -> bool:
+        """Empty the composer so each run starts from a clean draft."""
+        ok = await self.cdp.clear_element(composer_sel)
+        if ok:
+            logger.info("Composer cleared before typing")
+        else:
+            logger.warning("Could not clear composer: %s", composer_sel)
+        return ok
+
+    async def _click_post(self, platform: str, timeout: float) -> bool:
+        """Click the platform's real publish button.
+
+        The button is only enabled once there is text, so we probe for a
+        visible, non-disabled control. The following `ASSERT_MISSING` step is
+        what actually verifies the publish landed.
+        """
+        from core.semantic_finder import find_publish_button
+
+        clicked = await find_publish_button(self.cdp, timeout=max(timeout, 10.0))
+        if not clicked:
+            logger.warning("[%s] no semantic publish action found", platform)
+            return False
+        await asyncio.sleep(0.5)
+        return True
+
+    async def _attach_banner(self, platform: str, path: str,
+                             timeout: float) -> bool:
+        """Use the platform's hidden image input and CDP native file assignment."""
+        from pathlib import Path
+        from agent.platform_specs import get_spec
+
+        file_input = "input[type='file'][accept*='image' i], input[type='file']"
+        if not path or not Path(path).is_file():
+            logger.error("[%s] banner file or image input selector is unavailable", platform)
+            return False
+        if not await self.cdp.wait_for_selector(file_input, timeout_sec=2.0):
+            from core.semantic_finder import _click_matching
+            await _click_matching(
+                self.cdp, "[role='button'], button, label, div",
+                ("photo", "image", "media", "attach"),
             )
-            if not exists:
-                continue
-            clicked = await self.cdp.click(sel)
-            logger.info("Composer trigger %s clicked=%s", sel, clicked)
-            if clicked and await self.cdp.wait_for_selector(
-                composer_sel, timeout_sec=max(timeout, 6.0)
-            ):
-                return True
+            await self.cdp.wait_for_selector(file_input, timeout_sec=timeout)
+        if not await self.cdp.wait_for_selector(file_input, timeout_sec=2.0):
+            logger.error("[%s] image file input did not appear", platform)
+            return False
+        return await self.cdp.set_file_input_files(
+            file_input, [str(Path(path).resolve())]
+        )
 
-        logger.warning("Could not open Facebook composer (no usable trigger)")
+    async def _capture_post_url(self, platform: str, post_text: str = "") -> str:
+        """Grab the permalink of the post we just published.
+
+        Needed because the feed often re-renders right after publishing, which
+        scrolls our own post out of view. With the permalink the comment step
+        can navigate straight back to it.
+        """
+        from core.semantic_finder import find_post_permalink
+
+        href = await find_post_permalink(self.cdp, post_text)
+        if href:
+            self._last_post_url = href.strip()
+            logger.info("[%s] captured this cycle's post URL %s", platform, self._last_post_url)
+            return self._last_post_url
+        logger.warning("[%s] could not capture a post URL", platform)
+        return ""
+
+    async def _click_post_comment(self, platform: str, text: str,
+                                  timeout: float = 20.0) -> bool:
+        """Publish the first comment under our own just-posted content.
+
+        The comment editor is only mounted after a Comment/Reply control is
+        pressed, so this opens it, types the CTA, and submits. If the post has
+        scrolled out of view we first navigate back to its captured permalink.
+        Returns True only when the text is read back from the editor.
+        """
+        from core.semantic_finder import find_comment_box
+
+        if self._last_post_url:
+            logger.info("[%s] post out of view, returning to %s",
+                        platform, self._last_post_url)
+            if not await self.cdp.navigate(self._last_post_url, wait_sec=4.0):
+                logger.warning("[%s] could not open this cycle's post permalink", platform)
+                return False
+        box_sel = await find_comment_box(self.cdp, timeout=timeout)
+        if not box_sel:
+            logger.warning("[%s] no comment box found", platform)
+            return False
+
+        if not await self.cdp.type_text(box_sel, text, 35):
+            logger.warning("[%s] could not type the comment", platform)
+            return False
+
+        submitted = False
+        if await self.cdp.click_text("Comment", tag="button, [role='button']", exact=False):
+            logger.info("[%s] comment submitted semantically", platform)
+            submitted = True
+        if not submitted and await self.cdp.press_key("Enter"):
+            logger.info("[%s] comment submitted via Enter", platform)
+            submitted = True
+        if not submitted:
+            return False
+
+        expected = " ".join(text.split())
+        deadline = asyncio.get_running_loop().time() + max(timeout, 12.0)
+        while asyncio.get_running_loop().time() < deadline:
+            found = await self.cdp.eval_js(
+                "(() => { const expected = " + json.dumps(expected) + "; "
+                "return (document.body.innerText || '').replace(/\\s+/g, ' ').includes(expected); })()",
+                timeout_sec=5.0,
+            )
+            if found:
+                logger.info("[%s] first comment verified", platform)
+                return True
+            await asyncio.sleep(1.0)
+        logger.error("[%s] submitted comment did not appear in the post", platform)
         return False
+
+    async def _doctor_rescue(self, action: str) -> bool:
+        """Escalate semantic intent failures to the screenshot-guided Doctor."""
+        if action not in {"ENSURE_COMPOSER", "POST", "POST_COMMENT"}:
+            return False
+        from core import doctor
+
+        image_path = await doctor.take_xray(self.cdp)
+        if not image_path:
+            return False
+        remedy = await doctor.consult(self.cdp, image_path, action)
+        if not remedy:
+            return False
+        recovered = await doctor.apply_remedy(self.cdp, remedy)
+        if recovered:
+            state = await encode_context_state(self.cdp, 0)
+            self.bandit.update(0, state, REWARD_MODAL_DISMISS)
+        return recovered
 
     async def _check_assertion(self, result: Dict, assertion: str) -> bool:
         """Verify the step's assertion condition."""
@@ -299,10 +554,21 @@ class BanditSupervisor:
                 return result.get("success", False)
             elif assertion == "DISAPPEARS":
                 sel = result.get("selector", "")
-                if sel:
-                    exists = await self.cdp.eval_js(f"!!document.querySelector({sel})")
-                    return not bool(exists)
-                return True
+                if not sel:
+                    return result.get("success", False)
+                # The composer animates closed after a publish, so poll for a
+                # bounded window instead of sampling once and giving up.
+                loop = asyncio.get_running_loop()
+                deadline = loop.time() + 8.0
+                while True:
+                    exists = await self.cdp.eval_js(
+                        f"!!document.querySelector({sel})", timeout_sec=5.0
+                    )
+                    if not exists:
+                        return True
+                    if loop.time() >= deadline:
+                        return False
+                    await asyncio.sleep(0.8)
             elif assertion == "VALUE_CONTAINS":
                 actual = result.get("text", "") or ""
                 expected = result.get("expected", "") or ""
@@ -311,6 +577,8 @@ class BanditSupervisor:
                 return bool(actual.strip())
             elif assertion == "SCROLLED":
                 return bool(result.get("delta", 0) > 0)
+            elif assertion == "VERIFIED":
+                return bool(result.get("success", False))
         except Exception:
             return False
         return result.get("success", False)
@@ -340,6 +608,9 @@ class BanditSupervisor:
         Returns a summary dict with pass/fail status and rewards.
         """
         results = []
+        # Never inherit a selector or a post URL from a different page.
+        self._composer_selector = ""
+        self._last_post_url = ""
         for step_idx, step in enumerate(self.contract.steps):
             result = await self.execute_step(step, step_idx)
             results.append(result)

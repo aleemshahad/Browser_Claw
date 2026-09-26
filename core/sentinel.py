@@ -68,7 +68,9 @@ class ModalSentinel:
             logger.error("JS modal dismissal failed: %s", e)
             try:
                 await cdp.eval_js(
-                    "(() => { document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', keyCode: 27})); return true; })();"
+                    "(() => { document.dispatchEvent("
+                    "new KeyboardEvent('keydown', {key: 'Escape', keyCode: 27})); "
+                    "return true; })();"
                 )
                 return True
             except Exception:
@@ -117,44 +119,58 @@ async def encode_context_state(cdp: CDPEngine, current_step: int) -> List[float]
     """
     features: List[float] = [0.0] * 12
 
-    async def _e(expr: str):
-        try:
-            return await cdp.eval_js(expr)
-        except Exception:
-            return None
+    # One round trip instead of twelve: on a heavy SPA each Runtime.evaluate
+    # queues behind the page's main thread, so twelve separate calls could take
+    # longer than the whole step budget.
+    bundle = (
+        "(() => { const num = v => typeof v === 'number' ? v : 0; return {"
+        "  hasNodes: !!document.querySelector('div, span, button, input'),"
+        "  hasModal: document.querySelectorAll('[role=\"dialog\"], [aria-modal=\"true\"]').length > 0,"
+        "  ready: document.readyState,"
+        "  url: location.href,"
+        "  viewport: num(document.documentElement.clientHeight) / num(window.innerHeight || 1),"
+        "  domSize: document.querySelectorAll('*').length,"
+        "  hasFocus: document.hasFocus(),"
+        "  networkIdle: performance.getEntriesByType('resource').length === 0,"
+        "  inputs: document.querySelectorAll('input, textarea, select').length"
+        "}; })()"
+    )
+    try:
+        data = await cdp.eval_js(bundle, timeout_sec=12.0)
+    except Exception:
+        data = None
 
-    is_found = await _e("!!document.querySelector('div, span, button, input')")
-    features[0] = 1.0 if is_found else 0.0
+    if not isinstance(data, dict):
+        # Feature extraction is optional bookkeeping: on a slow page we keep the
+        # step running with a neutral vector rather than burning the budget.
+        features[2] = min(float(current_step) / 5.0, 1.0)
+        features[6] = 0.5
+        features[8] = min((time.time() % 3600.0) / 60.0, 1.0)
+        return features
 
-    has_modal = await _e("document.querySelectorAll('[role=\"dialog\"], [aria-modal=\"true\"]').length > 0")
-    features[1] = 1.0 if has_modal else 0.0
-
+    features[0] = 1.0 if data.get("hasNodes") else 0.0
+    features[1] = 1.0 if data.get("hasModal") else 0.0
     features[2] = min(float(current_step) / 5.0, 1.0)
 
-    ready = await _e("document.readyState")
+    ready = data.get("ready")
     features[3] = 1.0 if ready == "complete" else 0.5 if ready == "interactive" else 0.0
 
-    url = await _e("location.href") or ""
-    features[4] = (hash(url) % 1000) / 1000.0
+    features[4] = (hash(str(data.get("url", ""))) % 1000) / 1000.0
 
     features[5] = 0.0
 
-    visible = await _e("document.documentElement.clientHeight / window.innerHeight")
+    visible = data.get("viewport")
     features[6] = float(visible) if visible else 0.5
 
-    dom_size = await _e("document.querySelectorAll('*').length") or 0
-    features[7] = min(float(dom_size) / 10000.0, 1.0)
+    features[7] = min(float(data.get("domSize", 0)) / 10000.0, 1.0)
 
     features[8] = min((time.time() % 3600.0) / 60.0, 1.0)
 
-    has_focus = await _e("document.hasFocus()")
-    features[9] = 1.0 if has_focus else 0.0
+    features[9] = 1.0 if data.get("hasFocus") else 0.0
 
-    network_idle = await _e("performance.getEntriesByType('resource').length === 0")
-    features[10] = 1.0 if network_idle else 0.0
+    features[10] = 1.0 if data.get("networkIdle") else 0.0
 
-    inputs = await _e("document.querySelectorAll('input, textarea, select').length") or 0
-    features[11] = min(float(inputs) / 20.0, 1.0)
+    features[11] = min(float(data.get("inputs", 0)) / 20.0, 1.0)
 
     return features
 

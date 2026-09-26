@@ -14,7 +14,10 @@ class AtomicStep(BaseModel):
     """A single atomic action within an ActionContract."""
 
     step_id: int
-    action: str = Field(..., pattern="^(CLICK|TYPE|SCROLL|WAIT|HOTKEY|NAVIGATE|ENSURE_COMPOSER)$")
+    action: str = Field(
+        ...,
+        pattern="^(CLICK|TYPE|SCROLL|WAIT|HOTKEY|NAVIGATE|ENSURE_COMPOSER|ATTACH_BANNER|POST|CAPTURE_POST_URL|POST_COMMENT|ASSERT_MISSING)$",
+    )
     locators: List[Dict[str, str]] = Field(
         default_factory=list,
         description='e.g. [{"type": "css", "value": "..."}, {"type": "aria", "value": "..."}]',
@@ -25,7 +28,7 @@ class AtomicStep(BaseModel):
     )
     assertion: Optional[str] = Field(
         default=None,
-        pattern="^(EXISTS|DISAPPEARS|VALUE_CONTAINS|SCROLLED)$",
+        pattern="^(EXISTS|DISAPPEARS|VALUE_CONTAINS|SCROLLED|VERIFIED)$",
         description='Assertion to verify after the step',
     )
     timeout_sec: float = Field(default=5.0, ge=0.1, le=60.0)

@@ -16,6 +16,7 @@ import asyncio
 import json
 import logging
 import time
+import urllib.parse
 import urllib.request
 from typing import Any, Dict, List, Optional
 
@@ -27,6 +28,7 @@ CDP_HOST = "127.0.0.1"
 CDP_PORT = 9222
 CDP_VERSION = "1.3"
 CMD_TIMEOUT_SEC = 30.0
+EVAL_TIMEOUT_SEC = 15.0
 
 
 def _discover_targets() -> List[Dict[str, Any]]:
@@ -40,6 +42,66 @@ def _discover_targets() -> List[Dict[str, Any]]:
     except Exception as e:
         logger.error("CDP target discovery failed: %s", e)
         return []
+
+
+def open_tab(url: str) -> bool:
+    """Open a new browser tab for `url` via the debugger's /json/new endpoint.
+
+    Needed by the autonomous loop: a platform that has no tab yet still has to
+    be visited, otherwise the run would silently skip it forever.
+    """
+    try:
+        endpoint = f"http://{CDP_HOST}:{CDP_PORT}/json/new?{urllib.parse.quote(url, safe='')}"
+        req = urllib.request.Request(endpoint, method="PUT")
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        logger.info("Opened tab: %s", data.get("url", url))
+        return bool(data.get("id"))
+    except Exception as e:
+        logger.error("Could not open tab for %s: %s", url, e)
+        return False
+
+
+def list_page_targets() -> List[Dict[str, Any]]:
+    """Return all real page tabs (title + url + ws) from the debugger port."""
+    return [
+        {
+            "id": t.get("id", ""),
+            "title": t.get("title", ""),
+            "url": t.get("url", ""),
+            "ws_url": t.get("webSocketDebuggerUrl", ""),
+        }
+        for t in _discover_targets()
+        if t.get("type") == "page" and t.get("webSocketDebuggerUrl")
+    ]
+
+
+def close_tab(target_id: str) -> bool:
+    """Close one page tab by target id.
+
+    The 2-tab memory rule needs this: on a 4GB machine every extra tab costs
+    real RAM, so surplus tabs are closed rather than left open.
+    """
+    if not target_id:
+        return False
+    try:
+        endpoint = f"http://{CDP_HOST}:{CDP_PORT}/json/close/{target_id}"
+        with urllib.request.urlopen(endpoint, timeout=15) as resp:
+            resp.read()
+        logger.info("Closed tab %s", target_id)
+        return True
+    except Exception as e:
+        logger.error("Could not close tab %s: %s", target_id, e)
+        return False
+
+
+def find_page_target(url_contains: str) -> Optional[Dict[str, Any]]:
+    """Find the first page tab whose URL contains `url_contains`."""
+    needle = url_contains.lower()
+    for t in list_page_targets():
+        if needle in str(t.get("url", "")).lower():
+            return t
+    return None
 
 
 def _get_ws_url(target_id: Optional[str] = None) -> Optional[str]:
@@ -161,6 +223,7 @@ class CDPEngine:
         self.host = host
         self.port = port
         self.ws_url: Optional[str] = None
+        self.page_url: Optional[str] = None
         self.session: Optional[CDPSession] = None
         self._connected = False
 
@@ -168,19 +231,47 @@ class CDPEngine:
     def connected(self) -> bool:
         return self._connected
 
-    async def connect(self) -> bool:
-        """Discover target and open the WebSocket CDP session."""
-        self.ws_url = _get_ws_url()
-        if not self.ws_url:
-            logger.error("No CDP target found on %s:%d", self.host, self.port)
-            return False
+    async def connect(self, url_contains: Optional[str] = None,
+                      target: Optional[Dict[str, Any]] = None) -> bool:
+        """Discover target and open the WebSocket CDP session.
+
+        With `url_contains` the engine attaches to the specific page tab whose
+        URL matches (e.g. "gemini.google.com" vs "facebook.com"), which is how
+        the two-tab Gemini -> Facebook pipeline switches contexts without ever
+        navigating away from an existing tab.
+
+        With `target` it attaches to a known page target by id. This is how a
+        single reusable social tab is carried across platforms: the tab is
+        still showing the PREVIOUS platform, so a URL match would fail even
+        though the tab is right there.
+        """
+        if target is not None and target.get("ws_url"):
+            self.ws_url = target["ws_url"]
+            self.page_url = target.get("url", "")
+        elif url_contains:
+            target = find_page_target(url_contains)
+            if not target:
+                logger.error("No page tab matching %r on %s:%d", url_contains, self.host, self.port)
+                return False
+            self.ws_url = target["ws_url"]
+            self.page_url = target.get("url", "")
+        else:
+            self.ws_url = _get_ws_url()
+            if not self.ws_url:
+                logger.error("No CDP target found on %s:%d", self.host, self.port)
+                return False
         self.session = CDPSession(self.ws_url)
         if not await self.session.connect():
             return False
         await self._enable_domains()
         self._connected = True
-        logger.info("CDPEngine connected and ready")
+        logger.info("CDPEngine connected and ready (%s)", self.page_url or self.ws_url)
         return True
+
+    async def get_page_url(self) -> str:
+        """Return the current live URL of the attached tab."""
+        url = await self.eval_js("location.href")
+        return url if isinstance(url, str) else (self.page_url or "")
 
     async def _enable_domains(self) -> None:
         """Enable required CDP domains (best-effort, non-fatal)."""
@@ -191,36 +282,158 @@ class CDPEngine:
                 pass
 
     async def click(self, css_selector: str) -> bool:
-        """Click element by CSS selector using native Input.dispatchMouseEvent."""
+        """Click element by CSS selector using native Input.dispatchMouseEvent.
+
+        Only a VISIBLE, in-viewport match is clicked. `querySelector` happily
+        returns a hidden duplicate (Facebook ships several "Create a post"
+        nodes, only one of them on screen), and dispatching a mouse event at the
+        hidden one's coordinates silently does nothing at all.
+        """
         if not self._connected:
             logger.warning("CDPEngine not connected")
             return False
+        sel = json.dumps(css_selector)
+        point_js = (
+            f"(() => {{ const nodes = document.querySelectorAll({sel}); "
+            f"let best = null, bestArea = 0; "
+            f"for (const el of nodes) {{ "
+            f"  const r = el.getBoundingClientRect(); "
+            f"  if (r.width < 2 || r.height < 2) continue; "
+            f"  if (r.bottom < 0 || r.right < 0 || r.top > window.innerHeight "
+            f"      || r.left > window.innerWidth) continue; "
+            f"  const area = r.width * r.height; "
+            f"  if (area > bestArea) {{ bestArea = area; best = el; }} }} "
+            f"if (!best) return null; "
+            f"best.scrollIntoView({{block: 'center', inline: 'center'}}); "
+            f"const r = best.getBoundingClientRect(); "
+            f"return {{x: r.left + r.width / 2, y: r.top + r.height / 2}}; }})()"
+        )
+        return await self._click_point(point_js, css_selector)
+
+    async def _click_point(self, rect_js: str, label: str) -> bool:
+        """Resolve a JS expression to a click point and press it with real mouse events."""
         try:
-            rect_js = (
-                f"(() => {{ const el = document.querySelector({json.dumps(css_selector)}); "
-                f"if (!el) return null; const r = el.getBoundingClientRect(); "
-                f"return {{x: r.left + r.width/2, y: r.top + r.height/2}}; }})();"
-            )
-            result = await self.session._send_cmd("Runtime.evaluate", {
-                "expression": rect_js, "returnByValue": True
-            })
-            rect = result.get("result", {}).get("value")
-            if not rect:
-                logger.warning("Element not found for click: %s", css_selector)
+            result = await self.eval_js(rect_js, timeout_sec=EVAL_TIMEOUT_SEC)
+            if not isinstance(result, dict) or "x" not in result:
+                logger.warning("Element not found for click: %s", label)
                 return False
-            x, y = rect["x"], rect["y"]
+            x, y = result["x"], result["y"]
             for method, params in [
+                ("Input.dispatchMouseEvent",
+                 {"type": "mouseMoved", "x": x, "y": y}),
                 ("Input.dispatchMouseEvent",
                  {"type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1}),
                 ("Input.dispatchMouseEvent",
                  {"type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1}),
             ]:
                 await self.session._send_cmd(method, params)
-            logger.info("Clicked %s at (%d, %d)", css_selector, x, y)
+            logger.info("Clicked %s at (%d, %d)", label, int(x), int(y))
             return True
         except Exception as e:
-            logger.error("CDP click failed: %s", e)
+            logger.error("CDP click failed (%s): %s", label, e)
             return False
+
+    async def click_text(self, text: str, tag: str = "button",
+                         exact: bool = True) -> bool:
+        """Click the first visible element whose text matches `text`.
+
+        Some UIs (LinkedIn's hashed class names, X's test ids) have no stable CSS
+        hook for the publish button, so matching on visible label text is the
+        only reliable way to press it.
+        """
+        if not self._connected:
+            return False
+        match = "===" if exact else "includes"
+        js = (
+            f"(() => {{ const want = {json.dumps(text)}; "
+            f"const els = Array.from(document.querySelectorAll({json.dumps(tag)})); "
+            f"let best = null, bestArea = Infinity; "
+            f"for (const el of els) {{ "
+            f"  const t = (el.innerText || '').trim(); "
+            f"  if (!(t.{match}(want) && (el.offsetWidth || el.offsetHeight))) continue; "
+            f"  const b = el.closest('button') || el; "
+            f"  if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue; "
+            f"  const r = b.getBoundingClientRect(); "
+            f"  if (r.width < 2 || r.height < 2) continue; "
+            f"  if (r.bottom < 0 || r.top > window.innerHeight "
+            f"      || r.right < 0 || r.left > window.innerWidth) continue; "
+            f"  const area = r.width * r.height; "
+            f"  if (area < bestArea) {{ bestArea = area; best = b; }} }} "
+            f"if (!best) return null; "
+            f"best.scrollIntoView({{block: 'center', inline: 'center'}}); "
+            f"const rr = best.getBoundingClientRect(); "
+            f"return {{x: rr.left + rr.width / 2, y: rr.top + rr.height / 2}}; }})()"
+        )
+        return await self._click_point(js, f"text:{text}")
+
+    async def click_js(self, css_selector: str) -> bool:
+        """Resolve the best visible match and click it INSIDE one JS eval.
+
+        Coordinate dispatch is racy: the page can re-lay-out between the eval
+        that measures a rect and the Input event that uses it, and the click
+        then lands on whatever moved into those pixels (a notification bell,
+        once). Resolving and calling `.click()` in a single evaluation removes
+        the gap entirely.
+        """
+        if not self._connected:
+            logger.warning("CDPEngine not connected")
+            return False
+        js = (
+            f"(() => {{ const sel = {json.dumps(css_selector)}; "
+            f"const nodes = Array.from(document.querySelectorAll(sel)); "
+            f"let best = null, bestArea = 0; "
+            f"for (const el of nodes) {{ "
+            f"  const r = el.getBoundingClientRect(); "
+            f"  if (r.width < 2 || r.height < 2) continue; "
+            f"  if (r.bottom < 0 || r.right < 0 || r.top > window.innerHeight "
+            f"      || r.left > window.innerWidth) continue; "
+            f"  if (el.getAttribute('aria-disabled') === 'true') continue; "
+            f"  const area = r.width * r.height; "
+            f"  if (area > bestArea) {{ bestArea = area; best = el; }} }} "
+            f"if (!best) return false; "
+            f"best.scrollIntoView({{block: 'center', inline: 'center'}}); "
+            f"best.click(); return true; }})()"
+        )
+        ok = await self.eval_js(js, timeout_sec=EVAL_TIMEOUT_SEC)
+        logger.info("JS-clicked %s -> %s", css_selector, bool(ok))
+        return bool(ok)
+
+    async def click_text_js(self, text: str, tag: str = "button",
+                            exact: bool = True) -> bool:
+        """Same-eval text click.
+
+        Picks the DEEPEST visible element containing `text` (an outer wrapper
+        would swallow the click), then upgrades to its nearest `role="button"`
+        ancestor, which is the actually pressable surface.
+        """
+        if not self._connected:
+            return False
+        match = "===" if exact else "includes"
+        js = (
+            f"(() => {{ const want = {json.dumps(text)}; "
+            f"const els = Array.from(document.querySelectorAll({json.dumps(tag)})); "
+            f"let leaf = null, bestArea = Infinity; "
+            f"for (const el of els) {{ "
+            f"  const t = (el.innerText || '').trim(); "
+            f"  if (!(t.{match}(want) && (el.offsetWidth || el.offsetHeight))) continue; "
+            f"  const r = el.getBoundingClientRect(); "
+            f"  if (r.width < 2 || r.height < 2) continue; "
+            f"  if (r.bottom < 0 || r.top > window.innerHeight "
+            f"      || r.right < 0 || r.left > window.innerWidth) continue; "
+            f"  const area = r.width * r.height; "
+            f"  if (area < bestArea) {{ bestArea = area; leaf = el; }} }} "
+            f"if (!leaf) return false; "
+            f"let target = null; "
+            f"for (let cur = leaf, i = 0; cur && i < 8; cur = cur.parentElement, i++) {{ "
+            f"  if (cur.getAttribute('role') === 'button') {{ target = cur; break; }} }} "
+            f"if (!target) target = leaf; "
+            f"if (target.getAttribute('aria-disabled') === 'true') return false; "
+            f"target.scrollIntoView({{block: 'center', inline: 'center'}}); "
+            f"target.click(); return true; }})()"
+        )
+        ok = await self.eval_js(js, timeout_sec=EVAL_TIMEOUT_SEC)
+        logger.info("JS-clicked text:%s -> %s", text, bool(ok))
+        return bool(ok)
 
     async def type_text(self, css_selector: str, text: str, human_delay_ms: int = 50) -> bool:
         """Focus element and type text, then verify the text actually landed.
@@ -284,8 +497,130 @@ class CDPEngine:
             logger.error("CDP type_text failed: %s", e)
             return False
 
-    async def navigate(self, url: str, wait_sec: float = 3.0) -> bool:
-        """Navigate the attached page to a URL and confirm it loaded."""
+    async def clear_element(self, css_selector: str) -> bool:
+        """Clear a text field the way a user does: focus, Ctrl+A, Backspace.
+
+        Setting `innerHTML = ''` is NOT enough for framework-controlled editors
+        (React contenteditable, Quill): they keep their own model and re-render
+        the old text. Real select-all + delete keystrokes clear both the DOM and
+        the framework state.
+        """
+        if not self._connected:
+            return False
+        sel = json.dumps(css_selector)
+        try:
+            focused = await self.session._send_cmd("Runtime.evaluate", {
+                "expression": f"(() => {{ const el = document.querySelector({sel}); "
+                              f"if (!el) return false; el.focus(); "
+                              f"return document.activeElement === el; }})()",
+                "returnByValue": True,
+            })
+            if not focused.get("result", {}).get("value"):
+                logger.warning("clear_element: could not focus %s", css_selector)
+                return False
+
+            await self.session._send_cmd("Input.dispatchKeyEvent", {
+                "type": "rawKeyDown", "modifiers": 2,
+                "key": "a", "code": "KeyA",
+                "windowsVirtualKeyCode": 65, "nativeVirtualKeyCode": 65,
+            })
+            await self.session._send_cmd("Input.dispatchKeyEvent", {
+                "type": "keyUp", "modifiers": 2,
+                "key": "a", "code": "KeyA",
+                "windowsVirtualKeyCode": 65, "nativeVirtualKeyCode": 65,
+            })
+            await self.session._send_cmd("Input.dispatchKeyEvent", {
+                "type": "rawKeyDown", "key": "Backspace", "code": "Backspace",
+                "windowsVirtualKeyCode": 8, "nativeVirtualKeyCode": 8,
+            })
+            await self.session._send_cmd("Input.dispatchKeyEvent", {
+                "type": "keyUp", "key": "Backspace", "code": "Backspace",
+                "windowsVirtualKeyCode": 8, "nativeVirtualKeyCode": 8,
+            })
+            await asyncio.sleep(0.15)
+
+            remaining = await self.eval_js(
+                f"(document.querySelector({sel})?.innerText || '').trim()"
+            )
+            left = len(remaining) if isinstance(remaining, str) else 0
+            logger.info("Cleared %s (remaining=%d chars)", css_selector, left)
+            return True
+        except Exception as e:
+            logger.error("CDP clear_element failed: %s", e)
+            return False
+
+    async def set_file_input_files(self, css_selector: str,
+                                   file_paths: List[str]) -> bool:
+        """Assign files through CDP without opening the operating-system picker."""
+        if not self._connected or not file_paths:
+            return False
+        try:
+            document = await self.session._send_cmd("DOM.getDocument", {
+                "depth": 0,
+                "pierce": True,
+            })
+            root_id = document.get("root", {}).get("nodeId")
+            if not root_id:
+                return False
+            found = await self.session._send_cmd("DOM.querySelector", {
+                "nodeId": root_id,
+                "selector": css_selector,
+            })
+            node_id = found.get("nodeId")
+            if not node_id:
+                logger.warning("File input not found: %s", css_selector)
+                return False
+            await self.session._send_cmd("DOM.setFileInputFiles", {
+                "nodeId": node_id,
+                "files": file_paths,
+            })
+            logger.info("Assigned %d file(s) to %s via CDP", len(file_paths), css_selector)
+            return True
+        except Exception as exc:
+            logger.error("CDP file assignment failed (%s): %s", css_selector, exc)
+            return False
+
+    async def press_key(self, key: str, modifiers: int = 0) -> bool:
+        """Dispatch a real key press to the page.
+
+        Enter needs a `keyDown` carrying `text: "\\r"` — a bare `rawKeyDown`
+        never produces the char and frameworks like Gemini's editor ignore it.
+        """
+        if not self._connected:
+            return False
+        vk = {"Enter": 13, "Escape": 27}.get(key, 0)
+        payload = {
+            "type": "keyDown",
+            "key": key,
+            "code": key,
+            "windowsVirtualKeyCode": vk,
+            "nativeVirtualKeyCode": vk,
+            "modifiers": modifiers,
+        }
+        if key == "Enter":
+            payload["text"] = "\r"
+            payload["unmodifiedText"] = "\r"
+        try:
+            await self.session._send_cmd("Input.dispatchKeyEvent", payload)
+            await self.session._send_cmd(
+                "Input.dispatchKeyEvent", {**payload, "type": "keyUp", "text": ""}
+            )
+            logger.info("Pressed key %s", key)
+            return True
+        except Exception as e:
+            logger.error("CDP press_key failed: %s", e)
+            return False
+
+    async def navigate(self, url: str, wait_sec: float = 3.0,
+                       load_timeout: float = 60.0) -> bool:
+        """Navigate the attached page to a URL and confirm it actually loaded.
+
+        `Page.navigate` returning is not proof of success: a heavy SPA can leave
+        the renderer wedged, and every later evaluate then times out. So after
+        navigating we poll for real body content and treat a dead renderer as a
+        failed navigation, which is what lets the caller replace the tab instead
+        of grinding through the full per-call timeout.
+        """
         if not self._connected:
             return False
         try:
@@ -293,13 +628,32 @@ class CDPEngine:
             if "error" in result:
                 logger.error("CDP navigate failed: %s", result["error"])
                 return False
-            await asyncio.sleep(wait_sec)
-            current = await self.eval_js("location.href")
-            logger.info("Navigated to %s", current or url)
-            return bool(current and not str(current).startswith("chrome-error"))
         except Exception as e:
-            logger.error("CDP navigate failed: %s", e)
-            return False
+            # A timeout here usually means the renderer is already busy, not
+            # that the navigation failed; the load poll below decides.
+            logger.warning("Page.navigate did not return cleanly: %s", e)
+        await asyncio.sleep(wait_sec)
+        deadline = time.monotonic() + load_timeout
+        while time.monotonic() < deadline:
+            try:
+                state = await self.eval_js(
+                    "({href: location.href, len: (document.body && "
+                    "document.body.innerText || '').length})",
+                    timeout_sec=10.0,
+                )
+            except Exception:
+                state = None
+            if isinstance(state, dict):
+                if str(state.get("href", "")).startswith("chrome-error"):
+                    logger.error("Navigation produced a chrome-error page")
+                    return False
+                if state.get("len", 0) > 300:
+                    logger.info("Navigated to %s", state.get("href") or url)
+                    return True
+            await asyncio.sleep(2.0)
+        logger.error("Page at %s never produced content within %.0fs",
+                     url, load_timeout)
+        return False
 
     async def scroll(self, delta_y: int) -> bool:
         """Scroll by delta_y pixels using synthetic mouse wheel."""
@@ -317,17 +671,29 @@ class CDPEngine:
             logger.error("CDP scroll failed: %s", e)
             return False
 
-    async def eval_js(self, expression: str) -> Any:
-        """Run Runtime.evaluate with returnByValue: true."""
+    async def eval_js(self, expression: str, timeout_sec: float = EVAL_TIMEOUT_SEC,
+                      await_promise: bool = False) -> Any:
+        """Run Runtime.evaluate with returnByValue: true.
+
+        The call is time-boxed: after a publish click the page can stop
+        answering `Runtime.evaluate` for tens of seconds, and a single stuck
+        evaluation must never stall the whole pipeline.
+        """
         if not self._connected:
             return None
         try:
-            result = await self.session._send_cmd("Runtime.evaluate", {
-                "expression": expression, "returnByValue": True
+            coro = self.session._send_cmd("Runtime.evaluate", {
+                "expression": expression,
+                "returnByValue": True,
+                "awaitPromise": await_promise,
             })
+            result = await asyncio.wait_for(coro, timeout=timeout_sec)
             if "exceptionDetails" in result.get("result", {}):
                 return None
             return result.get("result", {}).get("value")
+        except asyncio.TimeoutError:
+            logger.error("CDP eval_js timed out after %.1fs", timeout_sec)
+            return None
         except Exception as e:
             logger.error("CDP eval_js failed: %s", e)
             return None

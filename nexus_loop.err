@@ -1,0 +1,118 @@
+INFO nexus.main: runtime.loop is true — continuous worker, tick=60.0s
+INFO nexus.main: === CYCLE start platforms=['facebook', 'x', 'linkedin'] dry_run=False cooldown=15.0s ===
+INFO nexus.main: STAGE 1 tabs: open=2 gemini=yes social=yes
+INFO nexus.main: STAGE 2: requesting a fresh idea from Gemini ...
+INFO nexus.cdp: CDP WebSocket connected to ws://127.0.0.1:9222/devtools/page/7B2CB8811A2170A4CF9EB7354A5E7F48
+INFO nexus.cdp: CDPEngine connected and ready (https://gemini.google.com/)
+WARNING nexus.gemini: Gemini bridge failed (Gemini prompt editor not found) — using saved caption
+INFO nexus.main: STAGE 2: idea ready source=fallback:error chars=324
+INFO nexus.cdp: CDP WebSocket connected to ws://127.0.0.1:9222/devtools/page/F61CF6CC62565CC4E03A10F6FAA55FC7
+INFO nexus.cdp: CDPEngine connected and ready (https://web.facebook.com/)
+INFO nexus.main: [facebook] STAGE 3: contract v09-facebook-pipeline steps=9 dry_run=False
+INFO nexus.bandit: Step 1 PASSED on attempt 0, reward=1.0
+WARNING nexus.cdp: Selector not found within 8.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked div[aria-label="Create a post"] at (632, 103)
+INFO nexus.bandit: [facebook] composer trigger div[aria-label="Create a post"] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked [aria-label="Create a post"] at (632, 103)
+INFO nexus.bandit: [facebook] composer trigger [aria-label="Create a post"] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked div[role="button"][aria-label*="post" i] at (0, 0)
+INFO nexus.bandit: [facebook] composer trigger div[role="button"][aria-label*="post" i] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[contenteditable="true"][role="textbox"]
+WARNING nexus.bandit: [facebook] could not open a composer
+WARNING nexus.bandit: Step 2 FAILED on attempt 0
+INFO nexus.bandit: Recovery: arm=WAIT, reward=-1.0
+WARNING nexus.cdp: Selector not found within 8.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked div[aria-label="Create a post"] at (632, 103)
+INFO nexus.bandit: [facebook] composer trigger div[aria-label="Create a post"] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked [aria-label="Create a post"] at (632, 103)
+INFO nexus.bandit: [facebook] composer trigger [aria-label="Create a post"] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked div[role="button"][aria-label*="post" i] at (0, 0)
+INFO nexus.bandit: [facebook] composer trigger div[role="button"][aria-label*="post" i] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[contenteditable="true"][role="textbox"]
+WARNING nexus.bandit: [facebook] could not open a composer
+WARNING nexus.bandit: Step 2 FAILED on attempt 1
+INFO nexus.sentinel: No dismissible modal (composer dialog protected)
+INFO nexus.bandit: Recovery: arm=ESC_MODAL, reward=-1.0
+WARNING nexus.cdp: Selector not found within 8.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked div[aria-label="Create a post"] at (632, 103)
+INFO nexus.bandit: [facebook] composer trigger div[aria-label="Create a post"] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked [aria-label="Create a post"] at (632, 103)
+INFO nexus.bandit: [facebook] composer trigger [aria-label="Create a post"] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked div[role="button"][aria-label*="post" i] at (0, 0)
+INFO nexus.bandit: [facebook] composer trigger div[role="button"][aria-label*="post" i] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[contenteditable="true"][role="textbox"]
+WARNING nexus.bandit: [facebook] could not open a composer
+WARNING nexus.bandit: Step 2 FAILED on attempt 2
+ERROR nexus.bandit: Step 2 exhausted all retries (2)
+ERROR nexus.bandit: Contract v09-facebook-pipeline FAILED at step 2
+ERROR nexus.main: [facebook] FAILED reward=0.0 — recorded for the bandit to learn from
+INFO nexus.main: cooldown 4.0s before the next platform
+ERROR nexus.cdp: No page tab matching 'x.com' on 127.0.0.1:9222
+ERROR nexus.main: [x] could not attach to its tab
+INFO nexus.main: cooldown 4.0s before the next platform
+ERROR nexus.cdp: No page tab matching 'linkedin.com' on 127.0.0.1:9222
+ERROR nexus.main: [linkedin] could not attach to its tab
+INFO nexus.main: === CYCLE done passed=0/3 source=fallback:error ===
+WARNING nexus.main: Cycle finished with failures; retrying after 60.0s
+INFO nexus.main: === CYCLE start platforms=['facebook', 'x', 'linkedin'] dry_run=False cooldown=15.0s ===
+INFO nexus.main: STAGE 1 tabs: open=2 gemini=yes social=yes
+INFO nexus.main: STAGE 2: requesting a fresh idea from Gemini ...
+INFO nexus.cdp: CDP WebSocket connected to ws://127.0.0.1:9222/devtools/page/7B2CB8811A2170A4CF9EB7354A5E7F48
+INFO nexus.cdp: CDPEngine connected and ready (https://gemini.google.com/)
+WARNING nexus.gemini: Gemini bridge failed (Gemini prompt editor not found) — using saved caption
+INFO nexus.main: STAGE 2: idea ready source=fallback:error chars=324
+INFO nexus.cdp: CDP WebSocket connected to ws://127.0.0.1:9222/devtools/page/F61CF6CC62565CC4E03A10F6FAA55FC7
+INFO nexus.cdp: CDPEngine connected and ready (https://web.facebook.com/)
+INFO nexus.main: [facebook] STAGE 3: contract v09-facebook-pipeline steps=9 dry_run=False
+INFO nexus.bandit: Step 1 PASSED on attempt 0, reward=1.0
+WARNING nexus.cdp: Selector not found within 8.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked div[aria-label="Create a post"] at (632, 103)
+INFO nexus.bandit: [facebook] composer trigger div[aria-label="Create a post"] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked [aria-label="Create a post"] at (632, 103)
+INFO nexus.bandit: [facebook] composer trigger [aria-label="Create a post"] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked div[role="button"][aria-label*="post" i] at (0, 0)
+INFO nexus.bandit: [facebook] composer trigger div[role="button"][aria-label*="post" i] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[contenteditable="true"][role="textbox"]
+WARNING nexus.bandit: [facebook] could not open a composer
+WARNING nexus.bandit: Step 2 FAILED on attempt 0
+INFO nexus.bandit: Recovery: arm=WAIT, reward=-1.0
+WARNING nexus.cdp: Selector not found within 8.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked div[aria-label="Create a post"] at (632, 103)
+INFO nexus.bandit: [facebook] composer trigger div[aria-label="Create a post"] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked [aria-label="Create a post"] at (632, 103)
+INFO nexus.bandit: [facebook] composer trigger [aria-label="Create a post"] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked div[role="button"][aria-label*="post" i] at (0, 0)
+INFO nexus.bandit: [facebook] composer trigger div[role="button"][aria-label*="post" i] clicked=True
+WARNING nexus.cdp: Selector not found within 10.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[role="textbox"][contenteditable="true"]
+WARNING nexus.cdp: Selector not found within 2.0s: div[contenteditable="true"][role="textbox"]
+WARNING nexus.bandit: [facebook] could not open a composer
+WARNING nexus.bandit: Step 2 FAILED on attempt 1
+INFO nexus.sentinel: No dismissible modal (composer dialog protected)
+INFO nexus.bandit: Recovery: arm=ESC_MODAL, reward=-1.0
+WARNING nexus.cdp: Selector not found within 8.0s: div[role="dialog"] div[role="textbox"][contenteditable="true"]
+INFO nexus.cdp: Clicked div[aria-label="Create a post"] at (632, 103)
+INFO nexus.bandit: [facebook] composer trigger div[aria-label="Create a post"] clicked=True

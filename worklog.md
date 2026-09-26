@@ -97,3 +97,21 @@ Validation:
 - Training CLI exposes `--groq-feedback` and `--groq-model`.
 - Generated browser reports and Python caches were removed after testing.
 - Real public-site evaluation remains separate from training. The current frozen brain is not guaranteed to generalize to arbitrary websites; only verified mission outcomes count as success.
+
+--- Phase 10 -- V09 Gemini/CDP Social Publishing Flow ---
+
+Implemented:
+- Added `config/flows.json` as the declarative platform mission registry.
+- Added `core/semantic_finder.py` for composer, publish, comment-box, and permalink intent discovery.
+- Added `core/doctor.py` for screenshot-guided Gemini recovery after semantic retries fail.
+- Rewired `main.py` to enforce the two-tab layout, generate one shared Gemini banner per cycle, and execute flow intents.
+- Added native CDP banner attachment through `DOM.setFileInputFiles`.
+- Added LinkedIn semantic `Next` → `Post` handling and mandatory first-comment verification for live contracts.
+- Kept the existing role/skill/Selenium path and frozen V0.6 brain separate for backward compatibility.
+
+Validation:
+- `python -m compileall -q main.py agent/bandit_supervisor.py core/semantic_finder.py core/doctor.py` passed.
+- Declarative dry-run/live contract ordering checks passed.
+- `python -m pytest tests/test_skill_system.py -q` passed: 4 tests.
+- One guarded live cycle was attempted; it stopped before publishing because Gemini's CDP WebSocket returned HTTP 500 while generating the required banner.
+- No live post or first comment was claimed from that attempt.
