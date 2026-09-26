@@ -2,16 +2,17 @@
 
 NEXUS is a scratch-built browser-automation research project. It learns and evaluates recovery actions for browser failures without an API, pretrained language model, PyTorch, or TensorFlow.
 
-The primary browser path drives Chromium through Selenium, using the configured
-Chrome profile and remote-debugging attach on port `9222` when available. The
-older DrissionPage runner is retained only as a legacy research tool under
-`v07/`.
+The role-driven/autopilot browser path drives Chromium through Selenium, using
+the configured Chrome profile and remote-debugging attach on port `9222` when
+available. The current v09 social publisher uses the native CDP client on the
+same port for Gemini plus a reusable social tab; the older DrissionPage runner
+is retained only as a legacy research tool under `v07/`.
 
 ```text
 observe -> encode -> decide -> execute -> reward
 ```
 
-## Quick Start — Config-Driven Autopilot
+## Quick Start — v09 Social Cycle
 
 The primary way to run NEXUS is to edit `nexus_control.json`, then start:
 
@@ -19,8 +20,13 @@ The primary way to run NEXUS is to edit `nexus_control.json`, then start:
 python main.py
 ```
 
-That's it — no mode flags. The system reads the control file and runs every module
-whose toggle is set to `true`.
+The v09 runner reads the control file, loads `config/flows.json`, drafts through
+Gemini, and executes the configured platform intents. Set `runtime.loop` to
+`false` for one cycle; leave it `true` for the continuous worker.
+
+The role-driven Skill System remains available through the `autopilot/` and
+`mission/` modules for planning, task generation, Selenium execution, evidence,
+and reporting.
 
 ### Step 1 — Edit `nexus_control.json`
 
@@ -72,8 +78,9 @@ Key toggles:
 
 | Key | Effect |
 |-----|--------|
-| `social_media_autopilot` | Launch Chrome, navigate `start_url`, observe title — respects `dry_run` |
-| `skill_mission_runner` | Autonomous role → skills → tasks → real Selenium → frozen V0.6 brain → evidence → report loop (stateful across ticks) |
+| `social_settings.platforms` | Platforms selected from `config/flows.json` |
+| `social_settings.dry_run` | Prevents publish, attachment, and first-comment actions |
+| `mission` settings | Configure the separate role → skills → tasks → Selenium evidence loop |
 | `local_repos_manager` | List-check configured roots via SystemOSWorker |
 | `trading_mt5_watchdog` | Placeholder; logs status but never imports MT5 |
 | `mission.role` | Role loaded from `config/default_config.json` |
@@ -125,6 +132,9 @@ python main.py --legacy --role "SOCIAL MEDIA MANAGER"
   → real observation → frozen V0.6 brain (read-only) → real action → real
   verification → evidence → follow-up → honest report. Publishing/scheduling is
   approval-gated and never claimed as success (NOT_VERIFIED / BLOCKED).
+- The v09 direct social path is `main.py` → `config/flows.json` → Gemini caption
+  and one shared cycle banner → semantic composer/publish/comment intents →
+  contextual recovery/Doctor → verified post and first comment.
 - V0.7 provides the real-browser mission environment and deterministic rule-based policy.
 - V0.8 trains a Double-DQN policy directly against the real browser environment.
 - The validated V0.8 model is stored at `models/nexus_brain_v08.json`.
@@ -146,8 +156,9 @@ python -m pip install -r requirements.txt
 ```
 
 `ChromeManager` tries Selenium remote-debugging attach first, then launches a
-profile-backed browser with webdriver-manager. The main path does not use
-DrissionPage.
+profile-backed browser using Selenium Manager's `Service()` discovery. The v09
+publisher uses `browser/cdp_engine.py`; neither path uses DrissionPage for live
+execution.
 
 ## Operational Commands
 
@@ -158,8 +169,8 @@ python main.py
 # Single-pass autopilot (no loop)
 # Set "runtime.loop": false in nexus_control.json
 
-# Legacy role-driven runtime
-python main.py --legacy --role "SOCIAL MEDIA MANAGER" --dry-run --verbose
+# Run the configured v09 cycle; role/mission settings remain available to the Skill System modules
+python main.py
 
 # Discord test (one-shot, exits 0 on success)
 $env:DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/YOUR_REAL_HOOK"
@@ -253,6 +264,14 @@ python -m compileall -q main.py v07 v08
 ```
 
 The browser integration tests require a working Chromium installation and may take several minutes.
+
+## V09 Flow Components
+
+- `config/flows.json` defines platform URLs and ordered intents.
+- `core/semantic_finder.py` finds composers, publish actions, comment boxes, and post links from accessible page semantics.
+- `core/doctor.py` captures an x-ray and asks Gemini for a strict click remedy after semantic retries are exhausted.
+- `bridge/gemini_session.py` generates the caption/CTA pair and one strategy-aligned banner saved as `data/current_cycle_banner.png`.
+- `agent/bandit_supervisor.py` executes the contract and verifies publish, permalink, and mandatory first-comment completion.
 
 ## Project Layout
 

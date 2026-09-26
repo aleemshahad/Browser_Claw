@@ -1,0 +1,14 @@
+{
+  "facebook": {
+    "url": "https://www.facebook.com/",
+    "flow": ["DRAFT_CONTENT", "ENSURE_COMPOSER", "TYPE_CAPTION", "PUBLISH_POST", "FIRST_COMMENT"]
+  },
+  "x": {
+    "url": "https://x.com/home",
+    "flow": ["DRAFT_CONTENT", "ENSURE_COMPOSER", "TYPE_CAPTION", "PUBLISH_POST", "FIRST_COMMENT"]
+  },
+  "linkedin": {
+    "url": "https://www.linkedin.com/feed/",
+    "flow": ["DRAFT_CONTENT", "ENSURE_COMPOSER", "TYPE_CAPTION", "PUBLISH_POST", "FIRST_COMMENT"]
+  }
+}

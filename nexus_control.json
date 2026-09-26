@@ -22,11 +22,15 @@
   },
 
   "social_settings": {
-    "platforms": ["facebook", "linkedin", "instagram"],
+    "platforms": ["facebook", "x", "linkedin"],
+    "platform_urls": {
+      "facebook": "https://www.facebook.com/",
+      "x": "https://x.com/home",
+      "linkedin": "https://www.linkedin.com/feed/"
+    },
     "plan_duration_days": 30,
-    "auto_generate_content": false,
+    "auto_generate_content": true,
     "auto_schedule": false,
-    "start_url": "https://www.facebook.com/",
     "dry_run": false
   },
 
@@ -53,8 +57,10 @@
   },
 
   "runtime": {
-    "loop": false,
-    "tick_seconds": 10,
+    "loop": true,
+    "tick_seconds": 60,
+    "post_cooldown_seconds": 15,
+    "platform_cooldown_seconds": 5,
     "log_to_terminal": true
   }
 }

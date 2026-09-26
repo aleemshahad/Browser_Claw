@@ -800,3 +800,27 @@ The Brain helps with decisions and recovery.
 The Mission Manager controls the overall objective.
 
 Keep these responsibilities separated.
+
+============================================================
+21. CURRENT V09 PUBLISHER INTEGRATION
+============================================================
+
+The repository also contains a focused v09 social publishing path. It does
+not replace the role-driven Skill System described above; it is an execution
+surface for the configured social publishing mission.
+
+Its boundaries are:
+
+- `config/flows.json` defines platform URLs and ordered intent names.
+- `main.py` orchestrates the two-tab Gemini/social cycle and supplies content,
+  CTA, and banner payloads.
+- `core/semantic_finder.py` resolves composer, publish, comment, and permalink
+  intents without platform-specific selector logic in the flow contract.
+- `agent/bandit_supervisor.py` executes atomic actions and learns from recovery.
+- `core/doctor.py` uses a screenshot and Gemini consultation only after normal
+  semantic retries fail.
+- `bridge/gemini_session.py` produces one shared banner per cycle; live
+  publishing stops if that banner cannot be generated.
+
+The existing Selenium worker and frozen V0.6 recovery brain remain the
+role-driven/autopilot path and are not replaced by the v09 CDP publisher.

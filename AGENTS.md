@@ -4,9 +4,9 @@
 
 NEXUS is a scratch-built browser-automation research project. It learns recovery actions for browser failures without an API, pretrained language model, PyTorch, or TensorFlow. The pipeline is `observe -> encode -> decide -> execute -> reward`.
 
-**Primary entrypoint**: `python main.py` reads `nexus_control.json` and runs every module whose toggle is `true`. No mode flags needed.
+**Primary entrypoint**: `python main.py` reads `nexus_control.json` and runs the v09 Gemini/CDP social cycle. It loads platform missions from `config/flows.json`, keeps one Gemini tab plus one reusable social tab, generates one shared banner per cycle, publishes through semantic intents, and verifies the mandatory first comment.
 
-**Legacy entrypoint**: `python main.py --legacy --role "SOCIAL MEDIA MANAGER"` for the old AutonomousRuntime path.
+**Skill/autopilot path**: The role-driven `mission/` and `autopilot/` modules remain available as the planning/Selenium path. They are separate from the v09 direct publisher.
 
 ## Running the Project
 
@@ -14,8 +14,8 @@ NEXUS is a scratch-built browser-automation research project. It learns recovery
 # Primary UX — edit nexus_control.json toggles, then:
 python main.py
 
-# Single-pass (set "runtime.loop": false in nexus_control.json)
-python main.py --legacy --role "SOCIAL MEDIA MANAGER" --dry-run --verbose
+# Single-pass v09 cycle (set "runtime.loop": false in nexus_control.json)
+python main.py
 
 # Compile without executing browser missions
 python -m compileall -q main.py agent skills workers browser mission core autopilot
@@ -45,8 +45,10 @@ flake8 main.py agent agents browser core skills workers tests --count --exit-zer
 
 ## Key Configuration
 
-- **`nexus_control.json`**: Main control file. Toggles `active_modules` control which modules run. `runtime.loop` controls continuous vs single-pass. `discord.webhook_env` names the env var for the webhook — never put a real URL in this file.
+- **`nexus_control.json`**: Main v09 control file. `social_settings` controls platforms and dry-run behavior; `runtime.loop` controls continuous vs single-pass. Mission/autopilot settings remain available for the role-driven path. `discord.webhook_env` names the env var for the webhook — never put a real URL in this file.
+- **`config/flows.json`**: Declarative v09 mission registry; add a platform URL and ordered intents here rather than adding platform selectors to `main.py`.
 - **`config/default_config.json`**: Default config with role definitions, environment features, and version-specific training parameters.
+- **`config/strategy.json`**: Editorial strategy used by Gemini for captions, CTAs, and the shared cycle banner.
 - **Browser**: Chrome remote-debugging on port `9222`. `attach_first: true` means ChromeManager tries to attach to an existing Chrome instance first. Start Chrome with `--remote-debugging-port=9222 --user-data-dir=<path>` to enable attach-first.
 
 ## Environment Variables
@@ -79,11 +81,19 @@ main.py (thin entrypoint)
 ## Browser Automation
 
 - **Selenium + Chrome is the primary browser engine**. Do not switch to Playwright.
+- **v09 CDP path**: `main.py` and `bridge/gemini_session.py` use the native `browser/cdp_engine.py` WebSocket client on port `9222`; `core/semantic_finder.py` resolves browser intents and `core/doctor.py` provides screenshot-guided Gemini recovery.
 - `ChromeManager` is a singleton: tries attach-first on port 9222, then auto-launch with the configured profile.
 - `ChromeManager._launch_with_options()` uses `Service()` which auto-discovers chromedriver via `selenium-manager`. It does NOT use `webdriver-manager` (was removed because it hung on network downloads).
 - `SeleniumWorker` provides real observation (URL, title, readyState, text, elements, aria, stale detection, screenshots), action execution, evidence capture, and honest verification.
 - Five recovery actions: `WAIT`, `SEARCH_TEXT`, `SEARCH_ARIA`, `SCROLL`, `REFIND_ELEMENT`.
 - Verification is strict: a printed action is not success unless the page confirms the goal was met. States: `COMPLETED`, `FAILED`, `BLOCKED`, `NOT_VERIFIED`, `SIMULATED`.
+
+### V09 Publishing Guarantees
+
+- `config/flows.json` is the source of platform mission order: `DRAFT_CONTENT`, `ENSURE_COMPOSER`, `TYPE_CAPTION`, `PUBLISH_POST`, and `FIRST_COMMENT`.
+- `bridge/gemini_session.py` generates `data/current_cycle_banner.png` once per cycle; live contracts attach that same file through CDP `DOM.setFileInputFiles`.
+- Semantic publishing handles LinkedIn's `Next` then `Post` transition without platform-specific selectors in the v09 contract.
+- A live post is not considered complete until the post permalink and first CTA comment are verified. If Gemini cannot produce the banner, the cycle stops before publishing.
 
 ## V0.8 Training
 
