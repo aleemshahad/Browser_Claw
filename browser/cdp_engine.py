@@ -15,9 +15,11 @@ Core atomic primitives:
 import asyncio
 import json
 import logging
+import re
 import time
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import websockets
@@ -30,10 +32,74 @@ CDP_VERSION = "1.3"
 CMD_TIMEOUT_SEC = 30.0
 EVAL_TIMEOUT_SEC = 15.0
 
+# Anchored to the repo root, not the CWD, for the same reason
+# bridge/gemini_session.py anchors its state file: the worker can be started
+# from anywhere, and a relative path would silently fall back to 9222.
+CONTROL_FILE = Path(__file__).resolve().parent.parent / "nexus_control.json"
+
+# Chrome does not always bind the debugger port on IPv4. A stock install
+# started from the taskbar listens on ::1 only, and 127.0.0.1 then refuses the
+# connection even though the very same debugger is alive and reachable. That
+# reads exactly like "no Chrome", so both loopback families are probed and the
+# one that answers is cached.
+_HOST_CANDIDATES = ("127.0.0.1", "[::1]")
+_RESOLVED_BASE: Optional[str] = None
+
+
+def configured_port() -> int:
+    """Read `browser.port` from nexus_control.json, defaulting to 9222.
+
+    Without this the port in the control file was decorative: the engine always
+    dialled the hardcoded 9222, so editing the config appeared to work and then
+    silently did nothing. An unreadable or nonsensical value falls back rather
+    than raising, because losing the debugger is worse than ignoring the config.
+    """
+    global CDP_PORT
+    try:
+        port = int(
+            (json.loads(CONTROL_FILE.read_text(encoding="utf-8"))
+             .get("browser", {}) or {}).get("port", CDP_PORT)
+        )
+        if 1 <= port <= 65535:
+            CDP_PORT = port
+    except Exception:
+        pass
+    return CDP_PORT
+
+
+def _probe_base(candidate: str) -> Optional[str]:
+    base = f"http://{candidate}:{CDP_PORT}"
+    try:
+        with urllib.request.urlopen(f"{base}/json/version", timeout=5) as resp:
+            if json.loads(resp.read().decode("utf-8")).get("Browser"):
+                return base
+    except Exception:
+        pass
+    return None
+
+
+def cdp_base_url(refresh: bool = False) -> str:
+    """Return a reachable debugger base URL, remembering it for later calls."""
+    global _RESOLVED_BASE
+    if _RESOLVED_BASE and not refresh:
+        return _RESOLVED_BASE
+    configured_port()
+    for candidate in _HOST_CANDIDATES:
+        base = _probe_base(candidate)
+        if base:
+            if base != f"http://{CDP_HOST}:{CDP_PORT}":
+                logger.warning(
+                    "Chrome debugger is on %s, not 127.0.0.1 — using %s",
+                    candidate, base,
+                )
+            _RESOLVED_BASE = base
+            return base
+    return f"http://{CDP_HOST}:{CDP_PORT}"
+
 
 def _discover_targets() -> List[Dict[str, Any]]:
-    """Query http://127.0.0.1:9222/json for available targets/tabs."""
-    url = f"http://{CDP_HOST}:{CDP_PORT}/json"
+    """Query the debugger's /json endpoint for available targets/tabs."""
+    url = f"{cdp_base_url(refresh=True)}/json"
     try:
         req = urllib.request.Request(url)
         with urllib.request.urlopen(req, timeout=5) as resp:
@@ -51,7 +117,9 @@ def open_tab(url: str) -> bool:
     be visited, otherwise the run would silently skip it forever.
     """
     try:
-        endpoint = f"http://{CDP_HOST}:{CDP_PORT}/json/new?{urllib.parse.quote(url, safe='')}"
+        endpoint = (
+            f"{cdp_base_url()}/json/new?{urllib.parse.quote(url, safe='')}"
+        )
         req = urllib.request.Request(endpoint, method="PUT")
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode("utf-8"))
@@ -85,7 +153,7 @@ def close_tab(target_id: str) -> bool:
     if not target_id:
         return False
     try:
-        endpoint = f"http://{CDP_HOST}:{CDP_PORT}/json/close/{target_id}"
+        endpoint = f"{cdp_base_url()}/json/close/{target_id}"
         with urllib.request.urlopen(endpoint, timeout=15) as resp:
             resp.read()
         logger.info("Closed tab %s", target_id)
@@ -230,6 +298,27 @@ class CDPEngine:
     @property
     def connected(self) -> bool:
         return self._connected
+
+    async def bring_to_front(self) -> bool:
+        """Focus this tab in the real browser window.
+
+        Needed whenever the page must visibly work: Gemini will not render an
+        image in a backgrounded tab for long, and Chrome throttles timers and
+        rendering in hidden tabs, so a background generation can appear to
+        hang and then produce nothing. Text drafting is fine in the background
+        and deliberately does not call this, so the tab the user is working in
+        is not stolen away for every caption.
+        """
+        if not self._connected:
+            return False
+        try:
+            await self.session._send_cmd("Page.bringToFront", {})
+            await asyncio.sleep(0.3)
+            logger.info("Brought tab to front: %s", (self.page_url or "")[:60])
+            return True
+        except Exception as e:
+            logger.warning("Could not bring tab to front: %s", e)
+            return False
 
     async def connect(self, url_contains: Optional[str] = None,
                       target: Optional[Dict[str, Any]] = None) -> bool:
@@ -434,6 +523,68 @@ class CDPEngine:
         ok = await self.eval_js(js, timeout_sec=EVAL_TIMEOUT_SEC)
         logger.info("JS-clicked text:%s -> %s", text, bool(ok))
         return bool(ok)
+
+    async def paste_text(self, css_selector: str, text: str) -> bool:
+        """Put text into an element the way a paste does, then verify it landed.
+
+        `type_text` dispatches one key event per character, and long prompts
+        containing newlines lose characters on the way: a 1825-char Gemini
+        prompt landed as 1221 chars, and the truncated prompt then produced no
+        image at all. `Input.insertText` is the same insertion path the browser
+        uses for a real paste, so it is atomic and lossless.
+
+        The readback is compared against the input rather than merely checked
+        for emptiness. A partial write looks "successful" if you only test for
+        non-empty text, which is exactly how a truncated prompt reaches Gemini.
+        """
+        if not self._connected:
+            logger.warning("CDPEngine not connected")
+            return False
+        sel = json.dumps(css_selector)
+        try:
+            present = await self.eval_js(f"!!document.querySelector({sel})")
+            if not present:
+                logger.warning("paste_text: selector not found: %s", css_selector)
+                return False
+
+            # Focus, select everything, delete, so the insert replaces rather
+            # than appends to whatever the composer already held.
+            await self.eval_js(
+                "(() => { const el = document.querySelector(" + sel + ");"
+                " if (!el) return false; el.focus();"
+                " const range = document.createRange();"
+                " range.selectNodeContents(el);"
+                " const s = window.getSelection(); s.removeAllRanges();"
+                " s.addRange(range);"
+                " try { document.execCommand('delete'); } catch (_) {}"
+                " return true; })()"
+            )
+            await asyncio.sleep(0.1)
+            await self.session._send_cmd("Input.insertText", {"text": text})
+            await asyncio.sleep(0.3)
+
+            landed = await self.eval_js(
+                f"(document.querySelector({sel})?.innerText || '').trim()"
+            )
+            landed = landed if isinstance(landed, str) else ""
+
+            def _norm(value: str) -> str:
+                return re.sub(r"\s+", " ", value).strip()
+
+            if _norm(landed) != _norm(text):
+                logger.error(
+                    "paste_text: readback mismatch in %s (sent %d, got %d)",
+                    css_selector, len(text), len(landed),
+                )
+                return False
+            logger.info(
+                "Pasted %d chars into %s (readback=%d chars)",
+                len(text), css_selector, len(landed),
+            )
+            return True
+        except Exception as e:
+            logger.error("CDP paste_text failed: %s", e)
+            return False
 
     async def type_text(self, css_selector: str, text: str, human_delay_ms: int = 50) -> bool:
         """Focus element and type text, then verify the text actually landed.

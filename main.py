@@ -208,14 +208,31 @@ async def stage2_gemini_caption(prompt: str) -> Dict[str, Any]:
     return result
 
 
-async def stage2_gemini_banner() -> Optional[str]:
-    """STAGE 2: generate the one image shared by every platform this cycle."""
+async def stage2_gemini_banner() -> str:
+    """STAGE 2: generate the one image shared by every platform this cycle.
+
+    Returns a usable banner path, or "" for TEXT-ONLY mode. It does not raise
+    and does not return None: the caller decides what a missing banner means,
+    and a Gemini outage must never remove platforms from the cycle.
+    """
     from bridge.gemini_session import generate_cycle_banner
 
     logger.info("STAGE 2: requesting the shared cycle banner from Gemini ...")
-    path = await generate_cycle_banner()
+    try:
+        path = await generate_cycle_banner()
+    except Exception as exc:
+        logger.warning("STAGE 2: banner generation raised (%s) — degrading", exc)
+        from bridge.gemini_session import fallback_banner_path
+
+        path = fallback_banner_path()
+    path = str(path or "").strip()
     if path:
         logger.info("STAGE 2: shared banner ready at %s", path)
+    else:
+        logger.warning(
+            "STAGE 2: no banner available — running this cycle TEXT-ONLY. "
+            "Publishing continues without artwork."
+        )
     return path
 
 
@@ -239,8 +256,6 @@ def build_contract(caption: str, dry_run: bool, platform: str,
         raise ValueError(
             f"Flow for {platform} must exactly match the supported intent sequence"
         )
-    if not dry_run and not banner_path:
-        raise ValueError("Live contracts require the generated cycle banner")
 
     steps = []
     for intent in mission:
@@ -253,8 +268,14 @@ def build_contract(caption: str, dry_run: bool, platform: str,
         elif intent == "PUBLISH_POST":
             if dry_run:
                 continue
-            if not dry_run:
+            # Artwork is optional. With no banner the contract simply omits the
+            # attach step and posts text only, rather than refusing to run.
+            if banner_path:
                 steps.append(AtomicStep(step_id=len(steps) + 1, action="ATTACH_BANNER", locators=[], payload={"platform": platform, "path": banner_path}, assertion="VERIFIED"))
+            else:
+                logger.info(
+                    "[%s] TEXT-ONLY contract: no banner to attach", platform
+                )
             action, payload, assertion = "POST", {"platform": platform}, "VERIFIED"
         elif intent == "FIRST_COMMENT":
             if dry_run:
@@ -551,17 +572,13 @@ async def run_cycle(control: Dict[str, Any]) -> int:
         logger.error("STAGE 1: no reusable social tab and could not open one")
         return 1
 
+    # Artwork is optional. A Gemini outage, an HTTP 500 on the blob store, or a
+    # missing default banner all resolve to "" here and the cycle proceeds
+    # text-only. Aborting the whole cycle over an image would be a strictly
+    # worse failure than posting without one.
     banner_path = await stage2_gemini_banner()
-    if not banner_path:
-        logger.error("STAGE 2: no cycle banner; no platforms will be published")
-        failures = [{
-            "platform": name,
-            "passed": False,
-            "reason": "cycle banner generation failed",
-            "ts": int(time.time()),
-        } for name in platforms]
-        record_cycle(failures)
-        return 1
+    banner_mode = "banner" if banner_path else "text-only"
+    logger.info("STAGE 2: artwork mode = %s", banner_mode)
 
     # Output A (post body) and Output B (first-comment CTA) are drafted FRESH
     # for every platform below, per the blueprint: switch to Tab 1, get a new
@@ -623,6 +640,7 @@ async def run_cycle(control: Dict[str, Any]) -> int:
         outcome["post"] = fit_text(caption, name)
         outcome["comment"] = comment
         outcome["source"] = result.get("source")
+        outcome["artwork"] = banner_mode
         outcome["ts"] = int(time.time())
         log_activity(outcome)
         outcomes.append(outcome)

@@ -14,6 +14,41 @@ from browser.cdp_engine import CDPEngine
 
 logger = logging.getLogger("nexus.sentinel")
 
+# How long a compose dialog is given to finish mounting before the Sentinel is
+# allowed to treat it as a nuisance popup.
+#
+# Facebook inserts the composer wrapper (role="dialog") and the contenteditable
+# textbox inside it as two separate DOM mutations. Between them there is a
+# window — typically a second or two on a cold feed — where the dialog exists
+# and the textbox does not. The original `check_browser_modals` guard (`:not(:has
+# (textbox))`) reads that intermediate state as "modal with no composer" and
+# fires ESC_MODAL, which tears down the dialog that was about to become usable.
+# That is the exact failure behind "could not open a composer": the Sentinel was
+# cancelling its own recovery.
+COMPOSER_MOUNT_GRACE_SEC = 8.0
+
+# Deadline (monotonic) while which a composer is believed to be mounting. 0.0
+# means "not mounting".
+_COMPOSER_MOUNT_UNTIL = 0.0
+
+
+def note_composer_mounting(grace_sec: float = COMPOSER_MOUNT_GRACE_SEC) -> None:
+    """Record that a compose trigger was just fired, starting the grace window."""
+    global _COMPOSER_MOUNT_UNTIL
+    _COMPOSER_MOUNT_UNTIL = time.monotonic() + max(0.0, grace_sec)
+    logger.debug("Composer mount grace window open for %.1fs", grace_sec)
+
+
+def clear_composer_mounting() -> None:
+    """End the grace window early, once a real editor is confirmed present."""
+    global _COMPOSER_MOUNT_UNTIL
+    _COMPOSER_MOUNT_UNTIL = 0.0
+
+
+def composer_is_mounting() -> bool:
+    """True while a compose dialog is still allowed to be assembling itself."""
+    return time.monotonic() < _COMPOSER_MOUNT_UNTIL
+
 
 class ModalSentinel:
     """Modal/Popup interrupter watchdog."""
@@ -27,6 +62,10 @@ class ModalSentinel:
         modal — dismissing it would destroy the very composer we're typing
         into. Only dialogs WITHOUT a composer are real modals (use `:has()`,
         supported by any modern Chromium >= 105).
+
+        While a compose dialog is still mounting the ":has(textbox)" test cannot
+        yet see the editor, so the grace window additionally holds the Sentinel
+        off; see COMPOSER_MOUNT_GRACE_SEC.
         """
         try:
             has_modal = await cdp.eval_js(
@@ -34,14 +73,26 @@ class ModalSentinel:
                 "'div[role=\"dialog\"]:not(:has(div[role=\"textbox\"][contenteditable=\"true\"]))'"
                 ")"
             )
-            return bool(has_modal)
         except Exception as e:
             logger.error("Sentinel modal check failed: %s", e)
             return False
+        if has_modal and composer_is_mounting():
+            logger.info(
+                "Sentinel holding fire: a compose dialog is still mounting "
+                "(%.1fs of grace left)",
+                max(0.0, _COMPOSER_MOUNT_UNTIL - time.monotonic()),
+            )
+            return False
+        return bool(has_modal)
 
     @staticmethod
     async def dismiss_modal(cdp: CDPEngine) -> bool:
         """Emits Escape key event or clicks standard dismiss buttons."""
+        if composer_is_mounting():
+            # The ESC_MODAL recovery arm lands here while a composer is opening,
+            # which is precisely when it must not fire.
+            logger.info("Dismiss suppressed: composer is mounting")
+            return False
         try:
             result = await cdp.eval_js(
                 "(() => { "

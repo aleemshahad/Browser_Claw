@@ -11,10 +11,14 @@ import asyncio
 import json
 import logging
 import random
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from browser.cdp_engine import CDPEngine
-from core.sentinel import encode_context_state, ModalSentinel
+from core.sentinel import (
+    composer_is_mounting,
+    encode_context_state,
+    ModalSentinel,
+)
 from schema.contracts import ActionContract, AtomicStep, RecoveryArm, BanditDecision
 
 logger = logging.getLogger("nexus.bandit")
@@ -48,16 +52,27 @@ class ContextualBandit:
             return state_vector[: self.feature_dim]
         return state_vector + [0.0] * (self.feature_dim - len(state_vector))
 
-    def choose_arm(self, state_vector: List[float]) -> int:
-        """Select an arm using epsilon-greedy policy."""
+    def choose_arm(self, state_vector: List[float],
+                   excluded: Optional[List[int]] = None) -> int:
+        """Select an arm using epsilon-greedy policy.
+
+        `excluded` masks arms that are known to be actively harmful right now,
+        so both the exploration roll and the greedy argmax skip them. The bandit
+        then spends the step on WAIT (the composer is merely still assembling)
+        instead of on ESC_MODAL, which would cancel the recovery in flight.
+        """
+        banned = set(excluded or ())
+        candidates = [a for a in range(self.n_arms) if a not in banned]
+        if not candidates:
+            return 0
         epsilon = 0.15
         if random.random() < epsilon:
-            return random.randint(0, self.n_arms - 1)
+            return random.choice(candidates)
 
         sv = self._pad_state(state_vector)
-        best_arm = 0
+        best_arm = candidates[0]
         best_value = float("-inf")
-        for a in range(self.n_arms):
+        for a in candidates:
             value = sum(w * s for w, s in zip(self.weights[a], sv))
             if value > best_value:
                 best_value = value
@@ -132,7 +147,14 @@ class BanditSupervisor:
             if attempt < max_retries:
                 # Encode state and choose recovery arm
                 state_vector = await encode_context_state(self.cdp, step_idx)
-                arm_idx = self.bandit.choose_arm(state_vector)
+                # Never hand the bandit ESC_MODAL while a compose dialog is
+                # still assembling: at that moment the dialog genuinely looks
+                # like a modal, and dismissing it destroys the very composer
+                # this step is waiting for.
+                excluded = (
+                    [ARMS.index("ESC_MODAL")] if composer_is_mounting() else []
+                )
+                arm_idx = self.bandit.choose_arm(state_vector, excluded=excluded)
                 arm_name = self.bandit.get_arm_name(arm_idx)
 
                 # Execute recovery arm
@@ -437,7 +459,13 @@ class BanditSupervisor:
         from pathlib import Path
         from agent.platform_specs import get_spec
 
-        file_input = "input[type='file'][accept*='image' i], input[type='file']"
+        # Each platform hides a different image input, so prefer the spec's
+        # selector and keep the generic attribute match as a fallback.
+        file_input = "input[type='file']"
+        spec = get_spec(platform) or {}
+        file_input = (
+            (spec.get("media") or {}).get("file_input") or file_input
+        )
         if not path or not Path(path).is_file():
             logger.error("[%s] banner file or image input selector is unavailable", platform)
             return False

@@ -4,3 +4,20 @@ __pycache__/
 .env
 tmp_snapshots/
 .pytest_cache/
+
+# Generated run artifacts. These are rebuilt on every cycle and were the bulk
+# of the repository's tracked bytes: 11 MB of screenshots and decision logs
+# under results/, 77 markdown dumps under reports/.
+results/
+reports/
+
+# Decision/trace logs and captured images, wherever they land.
+*.jsonl
+*.png
+*.jpg
+
+# ...except the one image that is a SOURCE asset, not an output. The
+# banner-optional degradation path in bridge/gemini_session.py falls back to
+# this file, so ignoring it would silently turn every fallback into
+# text-only mode for anyone who clones the repo.
+!data/default_banner.png

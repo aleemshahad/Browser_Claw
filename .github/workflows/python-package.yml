@@ -1,5 +1,9 @@
-# This workflow will install Python dependencies, run tests and lint with a variety of Python versions
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-python
+# Lint + test for NEXUS v09.
+#
+# Python 3.11 only, deliberately. The live publisher uses PEP 604 annotations
+# (`str | None`, `dict[str, Any]`) in agent/ and core/, which are a SyntaxError
+# on 3.9 — so the old 3.9 matrix leg could not even import the package it was
+# meant to check. One supported version beats three, two of which were broken.
 
 name: Python package
 
@@ -16,12 +20,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11"]
+        python-version: ["3.11"]
 
     steps:
     - uses: actions/checkout@v4
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v3
+      uses: actions/setup-python@v5
       with:
         python-version: ${{ matrix.python-version }}
     - name: Install dependencies
@@ -29,12 +33,26 @@ jobs:
         python -m pip install --upgrade pip
         python -m pip install flake8 pytest
         if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+    - name: Compile the live v09 path
+      run: |
+        # Byte-compiles every module the publisher actually imports. This is
+        # the check that catches a broken edit in bridge/ or schema/, which the
+        # flake8 target list used to omit entirely.
+        python -m compileall -q main.py agent agents autopilot browser bridge core mission schema skills workers
     - name: Lint with flake8
       run: |
+        # Target list mirrors the real import closure of main.py plus the
+        # legacy packages the tests exercise: bridge/ and schema/ are part of
+        # the live path and must not be skipped.
+        TARGETS="main.py agent agents autopilot browser bridge core mission schema skills workers tests"
         # stop the build if there are Python syntax errors or undefined names
-        flake8 main.py agent agents browser core skills workers tests --count --select=E9,F63,F7,F82 --show-source --statistics
+        flake8 $TARGETS --count --select=E9,F63,F7,F82 --show-source --statistics
         # exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
-        flake8 main.py agent agents browser core skills workers tests --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+        flake8 $TARGETS --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
     - name: Test with pytest
       run: |
         pytest
+    - name: Low-RAM pipeline checks
+      run: |
+        # Not a pytest module: a standalone 37-check script.
+        python tests/test_low_ram_pipeline.py
