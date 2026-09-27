@@ -57,7 +57,7 @@ def configured_port() -> int:
     global CDP_PORT
     try:
         port = int(
-            (json.loads(CONTROL_FILE.read_text(encoding="utf-8"))
+            (json.loads(CONTROL_FILE.read_text(encoding="utf-8-sig"))
              .get("browser", {}) or {}).get("port", CDP_PORT)
         )
         if 1 <= port <= 65535:

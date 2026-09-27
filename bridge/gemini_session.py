@@ -146,7 +146,7 @@ def sanitize_for_post(text: str) -> str:
 def load_strategy() -> Dict[str, Any]:
     """Read config/strategy.json, degrading to an empty dict when absent."""
     try:
-        return json.loads(STRATEGY_FILE.read_text(encoding="utf-8"))
+        return json.loads(STRATEGY_FILE.read_text(encoding="utf-8-sig"))
     except Exception as exc:
         logger.warning("Could not read %s: %s", STRATEGY_FILE, exc)
         return {}
@@ -311,7 +311,7 @@ def load_state() -> Optional[Dict[str, Any]]:
     try:
         if not STATE_FILE.is_file():
             return None
-        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        data = json.loads(STATE_FILE.read_text(encoding="utf-8-sig"))
         return data if isinstance(data, dict) else None
     except Exception as exc:
         logger.warning("Could not read saved caption: %s", exc)

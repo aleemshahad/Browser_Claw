@@ -42,9 +42,15 @@ MAX_TABS = 2
 
 
 def load_control(path: str) -> Dict[str, Any]:
-    """Read nexus_control.json with a safe default shape."""
+    """Read nexus_control.json with a safe default shape.
+
+    `utf-8-sig` rather than `utf-8`: on Windows a config saved from Notepad or
+    written by PowerShell's `Set-Content -Encoding UTF8` carries a BOM, and
+    plain `utf-8` turns that into a JSONDecodeError. The whole control file
+    would then read as missing and the cycle would refuse to start.
+    """
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except Exception as exc:
         logger.warning("Could not read control file %s: %s", path, exc)
         return {}
@@ -53,7 +59,7 @@ def load_control(path: str) -> Dict[str, Any]:
 def load_flows() -> Dict[str, Dict[str, Any]]:
     """Load the declarative platform mission registry."""
     try:
-        data = json.loads(FLOW_FILE.read_text(encoding="utf-8"))
+        data = json.loads(FLOW_FILE.read_text(encoding="utf-8-sig"))
         return data if isinstance(data, dict) else {}
     except Exception as exc:
         logger.error("Could not read flow registry %s: %s", FLOW_FILE, exc)
