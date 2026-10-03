@@ -47,8 +47,37 @@ class FakeEngine:
     async def _send_cmd(self, method, params=None):
         self.commands.append((method, params or {}))
 
+    async def capture_bbox_screenshot(self, path, selector="", condition="",
+                                      args=None, **kw):
+        """Record the request; tests that care about the bytes patch this."""
+        self.commands.append(("Page.captureScreenshot",
+                              {"path": path, "selector": selector,
+                               "condition": condition}))
+        return None
+
     async def bring_to_front(self):
         return True
+
+    async def wait_until(self, condition, timeout_sec=0.0, args=None,
+                         poll_interval_ms=250):
+        """State-driven wait, mirrored from the real engine.
+
+        The double drives the real condition probe so a composer test asserts on
+        the same predicate the browser runs, rather than on a hand-written stub
+        that could drift from production behaviour.
+        """
+        from core.conditions import resolve as resolve_condition
+
+        cond = resolve_condition(condition)
+        script = cond.probe_js(args)
+        value = await self.eval_js(script, timeout_sec=5.0)
+        return {
+            "condition": condition,
+            "satisfied": bool(value),
+            "timed_out": not bool(value),
+            "polls": 1,
+            "elapsed_ms": 0.0,
+        }
 
     async def close(self):
         return True
@@ -56,6 +85,47 @@ class FakeEngine:
 
 # A resolved click target as _click_matching expects to receive.
 CLICK_POINT = {"x": 400.0, "y": 300.0, "label": "Create a post"}
+
+
+def _png_bytes(width, height, flat):
+    """Build a real RGB PNG, either a uniform fill or one with actual detail.
+
+    Written with struct/zlib rather than Pillow so these tests do not depend on
+    a package that is absent from requirements.txt, and so the "flat capture"
+    fixture is provably the same kind of file that caused the live failure: a
+    well-formed PNG whose pixels carry no information.
+    """
+    import struct
+    import zlib
+
+    rows = []
+    for y in range(height):
+        if flat:
+            rows.append(b"\x00" + bytes((250, 249, 249)) * width)
+        else:
+            # A deterministic gradient/pattern: compresses poorly, so it clears
+            # both the byte floor and the entropy floor.
+            row = bytearray(b"\x00")
+            for x in range(width):
+                row += bytes(((x * 7 + y * 3) % 256,
+                              (x * 13) % 256,
+                              (y * 11 + x) % 256))
+            rows.append(bytes(row))
+
+    def chunk(tag, payload):
+        body = tag + payload
+        return (struct.pack(">I", len(payload)) + body
+                + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF))
+
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(rows), 6))
+            + chunk(b"IEND", b""))
+
+
+async def _no_sleep(_seconds):
+    """Drop-in for asyncio.sleep so tests do not wait on compositor settle."""
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -116,19 +186,144 @@ def test_banner_failure_degrades_instead_of_raising(monkeypatch):
     assert result == (str(default.resolve()) if default.is_file() else "")
 
 
-def test_fetch_budget_is_tight_and_render_budget_is_not():
-    """25s applies to extraction only; rendering stays generous.
+def test_banner_is_capped_and_never_blocks_but_the_cap_outlasts_a_render():
+    """Artwork is optional, so the render wait stays hard-capped.
 
-    Capping the render at 25s would guarantee a text-only cycle, because Gemini
-    routinely needs 30-90s to produce an image.
+    The cap exists so one slow image request cannot hold every platform behind
+    it for three minutes. What it must NOT do is expire before Gemini has
+    finished drawing, because that orphans a finished image: a live run gave up
+    at 20s, degraded to the default banner, and the generated picture then sat
+    on screen undownloaded while the next cycle pasted a second prompt over it.
+
+    So the ceiling is asserted from both sides — still bounded, and longer than
+    a generation Gemini actually completes.
     """
     assert gs.BANNER_FETCH_BUDGET_SEC == 25.0
+    # Bounded: a hard ceiling, nowhere near the old 180s stall.
+    assert 0 < gs.BANNER_RENDER_CEILING_SEC <= 90.0
+    # Long enough that a normal generation is not thrown away. The observed
+    # failure was a picture that arrived after 20s.
+    assert gs.BANNER_RENDER_CEILING_SEC >= 45.0
 
     import inspect
 
     sig = inspect.signature(gs._download_banner_image)
-    assert sig.parameters["timeout_sec"].default == 180.0
+    assert sig.parameters["timeout_sec"].default == gs.BANNER_RENDER_CEILING_SEC
     assert sig.parameters["fetch_budget_sec"].default == 25.0
+
+
+def test_a_flat_capture_can_never_be_published_as_the_banner():
+    """A valid PNG of nothing but page background must be rejected.
+
+    Observed live: clipping the generated image returned a well-formed 1798-byte
+    PNG that was 100% the single colour (250, 249, 249), and the old code
+    accepted it and wrote it to data/current_cycle_banner.png. Existence and
+    size checks cannot see that, so the pixels have to be inspected.
+    """
+    flat = _png_bytes(724, 411, flat=True)
+    assert flat.startswith(b"\x89PNG"), "fixture must be a real PNG"
+    assert len(flat) < gs.MIN_BANNER_BYTES, "a flat fill compresses to almost nothing"
+    assert gs._looks_like_real_image(flat, {"w": 724, "h": 411}) is False
+
+    # The good default banner in the repo is real artwork and must pass.
+    default = Path("data/default_banner.png")
+    if default.is_file():
+        from PIL import Image
+
+        with Image.open(default) as im:
+            w, h = im.size
+        assert gs._looks_like_real_image(default.read_bytes(), {"w": w, "h": h}) is True
+
+    # A non-image and a truncated file are both refused.
+    assert gs._looks_like_real_image(b"not an image at all", {}) is False
+    assert gs._looks_like_real_image(flat[:64], {"w": 724, "h": 411}) is False
+
+
+def test_a_banner_already_on_screen_is_harvested_instead_of_reprompting():
+    """A render that landed late must be collected, not covered by a new prompt."""
+    import base64
+    import json
+
+    png_bytes = _png_bytes(96, 54, flat=False)
+    engine = FakeEngine(answers={
+        # The probe sees a finished, decoded generated image with a blob: src.
+        "cands[cands.length - 1]": json.dumps({
+            "url": "blob:https://gemini.google.com/late", "w": 96, "h": 54,
+            "x": 0, "y": 0, "rw": 96, "rh": 54,
+        }),
+        # The blob read returns real bytes, so no screenshot is needed at all.
+        # __URL__ itself is substituted away before the script is sent, so the
+        # needle has to come from the surrounding fetch code.
+        "const step = 0x8000": base64.b64encode(png_bytes).decode(),
+    })
+
+    result = asyncio.run(gs._harvest_existing_banner(engine))
+    assert result is not None, "an image already on screen must not be ignored"
+    data, meta = result
+    assert data == png_bytes
+    assert meta["source"] == "preflight-harvest-blob"
+    assert not any("Page.captureScreenshot" in c[0] for c in engine.commands), (
+        "reading the blob is the preferred path and needs no compositor"
+    )
+
+
+def test_harvest_returns_nothing_when_no_image_is_on_screen():
+    """No image means no shortcut: the caller must fall through to a prompt."""
+    engine = FakeEngine(answers={"cands[cands.length - 1]": ""})
+    assert asyncio.run(gs._harvest_existing_banner(engine)) is None
+
+
+def test_a_blank_clip_is_not_returned_as_a_harvested_banner(tmp_path, monkeypatch):
+    """Even via the clip fallback, a flat capture yields no banner."""
+    import json
+
+    flat = _png_bytes(96, 54, flat=True)
+    clip = tmp_path / "flat.png"
+    clip.write_bytes(flat)
+
+    engine = FakeEngine(answers={
+        # Probe finds the image, but the blob read comes back empty, so the
+        # clip fallback is what would be used.
+        "cands[cands.length - 1]": json.dumps({
+            "url": "blob:https://gemini.google.com/gone", "w": 96, "h": 54,
+            "x": 0, "y": 0, "rw": 96, "rh": 54,
+        }),
+        "const step = 0x8000": "",
+    })
+
+    async def fake_capture(path, selector="", condition="", args=None, **kw):
+        return str(clip)
+
+    monkeypatch.setattr(gs.asyncio, "sleep", _no_sleep)
+    monkeypatch.setattr(engine, "capture_bbox_screenshot", fake_capture,
+                        raising=False)
+
+    assert asyncio.run(gs._harvest_existing_banner(engine)) is None, (
+        "a flat grey rectangle must never become the cycle banner"
+    )
+
+
+def test_harvest_probe_ignores_logos_and_avatars():
+    """The same Gemini tab carries a 22px logo and a 28px account avatar.
+
+    Neither is artwork, so the probe must key on the marks that actually
+    distinguish a generated picture (a blob: src, or alt text naming the
+    generation) rather than on size alone.
+    """
+    script = gs._HARVEST_EXISTING_JS
+    assert "blob:" in script, "a blob: src is the strong generated-image signal"
+    assert "/generat/i.test(alt)" in script, "alt text names the generation"
+    assert "MIN_NAT = 256" in script, "must require a decoded, large bitmap"
+    assert "cands.length - 1" in script, "the newest image is the one to keep"
+
+
+def test_main_logs_the_text_only_fallback_line():
+    """The operator must see exactly why a cycle lost its image."""
+    import main
+
+    source = Path(main.__file__).read_text(encoding="utf-8")
+    assert "Banner skipped or timed out" in source
+    assert "Falling back to text-only mission" in source
 
 
 def test_main_has_no_banner_abort():
@@ -140,11 +335,50 @@ def test_main_has_no_banner_abort():
     assert "cycle banner generation failed" not in source
 
 
-def test_live_contract_without_banner_is_text_only():
+def _flow_with_absent_artwork(monkeypatch):
+    """Point the flow's declared artwork at a path that cannot exist.
+
+    The registry names a real relative file (`data/today_banner.png`), which a
+    live cycle writes on its way past. Whether that file is present therefore
+    depends on what the operator last ran, and a test asserting "no artwork
+    available" would flip to failing purely because a real run happened to leave
+    output behind. These tests are about the no-artwork path, so they get a flow
+    that genuinely has no artwork.
+    """
+    import copy
+
+    import main
+
+    # Captured before patching: looking it up on the module afterwards would
+    # find this replacement and recurse.
+    original = main.flow_for
+
+    def fake_flow(platform):
+        spec = copy.deepcopy(original(platform))
+        for step in spec.get("steps", []):
+            if str(step.get("action", "")).upper() in ("ATTACH_MEDIA",
+                                                       "ATTACH_BANNER"):
+                step["file"] = "data/__no_such_banner__.png"
+        return spec
+
+    monkeypatch.setattr(main, "flow_for", fake_flow)
+
+
+def test_live_contract_without_banner_is_text_only(monkeypatch):
     """An empty banner_path must yield a valid, shorter contract."""
     import main
 
-    with_image = main.build_contract("hello world", False, "facebook", "", "C:/x.png")
+    _flow_with_absent_artwork(monkeypatch)
+
+    # A real file, because the attach path is existence-checked: handing CDP a
+    # path that does not exist used to fail deep inside the file-input call
+    # with an error that said nothing about a bad filename.
+    banner = main.BASE / "data" / "default_banner.png"
+    assert banner.is_file(), "the tracked default banner must exist"
+
+    with_image = main.build_contract(
+        "hello world", False, "facebook", "", str(banner),
+    )
     without = main.build_contract("hello world", False, "facebook", "", "")
 
     assert any(s.action == "ATTACH_BANNER" for s in with_image.steps)
@@ -152,6 +386,20 @@ def test_live_contract_without_banner_is_text_only():
     # The rest of the mission is untouched: this degrades, it does not shrink.
     assert any(s.action == "POST" for s in without.steps)
     assert any(s.action == "POST_COMMENT" for s in without.steps)
+
+
+def test_contract_refuses_to_attach_a_banner_that_does_not_exist(monkeypatch):
+    """A phantom path must never reach the file-input call."""
+    import main
+
+    _flow_with_absent_artwork(monkeypatch)
+
+    contract = main.build_contract(
+        "hello world", False, "facebook", "", "C:/definitely/not/here.png",
+    )
+    assert not any(s.action == "ATTACH_BANNER" for s in contract.steps)
+    # Degrading to text-only must not drop the platform.
+    assert any(s.action == "POST" for s in contract.steps)
 
 
 # ---------------------------------------------------------------------------
@@ -234,11 +482,27 @@ def test_sentinel_resumes_after_the_grace_window():
 
 def test_composer_mount_flag_clears_on_success():
     sentinel.note_composer_mounting(grace_sec=30.0)
-    engine = FakeEngine(answers={"!!document.querySelector": True})
+    # The needle matches ComposerReady's real probe. `find_composer` no longer
+    # asks "is a textbox anywhere in the DOM" — it asks the state condition,
+    # which additionally requires a visible, hittable, writable box. `plaintext-only`
+    # is unique to that probe, so this answer cannot leak into the click lookup
+    # and make the test pass for the wrong reason.
+    engine = FakeEngine(answers={"plaintext-only": True})
 
-    # An editor is already present, so the mount is done on the first poll.
+    # An editor is already present, so the mount is done on the first probe.
     assert asyncio.run(sf.find_composer(engine, timeout=1.0)) == sf.COMPOSER_SELECTOR
     assert sentinel.composer_is_mounting() is False
+
+
+def test_composer_wait_uses_the_state_condition_not_a_dom_presence_check():
+    """The wait must run the real COMPOSER_READY probe, not a bare existence test."""
+    engine = FakeEngine(answers={"plaintext-only": True})
+    asyncio.run(sf.find_composer(engine, timeout=1.0))
+    joined = "\n".join(engine.scripts)
+    assert "plaintext-only" in joined, "the condition probe was never evaluated"
+    assert "elementFromPoint" in joined, (
+        "COMPOSER_READY must verify the composer is actually hittable"
+    )
 
 
 def test_bandit_never_picks_esc_modal_while_mounting():
