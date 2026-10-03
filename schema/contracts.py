@@ -16,7 +16,19 @@ class AtomicStep(BaseModel):
     step_id: int
     action: str = Field(
         ...,
-        pattern="^(CLICK|TYPE|SCROLL|WAIT|HOTKEY|NAVIGATE|ENSURE_COMPOSER|ATTACH_BANNER|POST|CAPTURE_POST_URL|POST_COMMENT|ASSERT_MISSING)$",
+        pattern=(
+            "^(CLICK|TYPE|SCROLL|WAIT|WAIT_UNTIL|HOTKEY|NAVIGATE|ENSURE_COMPOSER|"
+            "ATTACH_BANNER|POST|CAPTURE_POST_URL|POST_COMMENT|ASSERT_MISSING|"
+            "CAPTURE_BANNER)$"
+        ),
+    )
+    condition: Optional[str] = Field(
+        default=None,
+        description=(
+            "Required for WAIT_UNTIL. A state-driven condition name from "
+            "core.conditions (e.g. COMPOSER_READY, IMAGE_RENDERED, POST_MOUNTED). "
+            "The engine polls this every 250ms and continues the instant it holds."
+        ),
     )
     locators: List[Dict[str, str]] = Field(
         default_factory=list,
@@ -31,7 +43,11 @@ class AtomicStep(BaseModel):
         pattern="^(EXISTS|DISAPPEARS|VALUE_CONTAINS|SCROLLED|VERIFIED)$",
         description='Assertion to verify after the step',
     )
-    timeout_sec: float = Field(default=5.0, ge=0.1, le=60.0)
+    # The ceiling is 300s because a WAIT_UNTIL for IMAGE_RENDERED legitimately
+    # outlives the old 60s cap: Gemini's first generation of a 1024x1024 image is
+    # routinely slower than that, and clamping it would turn a slow-but-successful
+    # render into a hard failure. The timeout is a failure ceiling, not a plan.
+    timeout_sec: float = Field(default=5.0, ge=0.1, le=300.0)
     max_retries: int = Field(default=2, ge=0, le=5)
 
     class Config:
