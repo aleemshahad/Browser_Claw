@@ -27,6 +27,7 @@ Feature Mapping Table:
   12     | element_type_match   | tag name match                | 0.0 or 1.0
 """
 
+import numpy as np
 from difflib import SequenceMatcher
 from .adapter import BrowserState
 from ..brain.v06.loader import NUM_FEATURES, normalize_state

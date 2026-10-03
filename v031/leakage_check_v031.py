@@ -1,4 +1,8 @@
-NEXUS V031 Leakage Check
+"""NEXUS V031 Leakage Check
+
+Checks that the RLBrainV031 policy does not read its own answer, by comparing
+the signature of its update method against the features it is handed.
+"""
 
 import sys, os, inspect
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
