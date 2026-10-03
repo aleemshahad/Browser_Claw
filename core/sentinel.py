@@ -27,9 +27,19 @@ logger = logging.getLogger("nexus.sentinel")
 # cancelling its own recovery.
 COMPOSER_MOUNT_GRACE_SEC = 8.0
 
+# After SUBMIT_POST the composer legitimately stays on screen for a moment while
+# the platform validates the payload and closes it itself. Throughout that window
+# the dialog has no textbox in some designs, so the ":has(textbox)" guard reads
+# it as a stray popup and ESC_MODAL tears down a post that was mid-flight. The
+# Sentinel is the component that most often cancels its own recovery, so the
+# protection is a first-class state, not a special case.
+POST_SUBMIT_GRACE_SEC = 25.0
+
 # Deadline (monotonic) while which a composer is believed to be mounting. 0.0
 # means "not mounting".
 _COMPOSER_MOUNT_UNTIL = 0.0
+# Same, for a submitted post awaiting confirmation.
+_POST_SUBMIT_UNTIL = 0.0
 
 
 def note_composer_mounting(grace_sec: float = COMPOSER_MOUNT_GRACE_SEC) -> None:
@@ -39,15 +49,42 @@ def note_composer_mounting(grace_sec: float = COMPOSER_MOUNT_GRACE_SEC) -> None:
     logger.debug("Composer mount grace window open for %.1fs", grace_sec)
 
 
+def note_post_submitting(grace_sec: float = POST_SUBMIT_GRACE_SEC) -> None:
+    """Protect the page from dismissal while a post is being confirmed."""
+    global _POST_SUBMIT_UNTIL
+    _POST_SUBMIT_UNTIL = time.monotonic() + max(0.0, grace_sec)
+    logger.debug("Post-submit grace window open for %.1fs", grace_sec)
+
+
 def clear_composer_mounting() -> None:
     """End the grace window early, once a real editor is confirmed present."""
-    global _COMPOSER_MOUNT_UNTIL
+    global _COMPOSER_MOUNT_UNTIL, _POST_SUBMIT_UNTIL
     _COMPOSER_MOUNT_UNTIL = 0.0
+    _POST_SUBMIT_UNTIL = 0.0
 
 
 def composer_is_mounting() -> bool:
     """True while a compose dialog is still allowed to be assembling itself."""
     return time.monotonic() < _COMPOSER_MOUNT_UNTIL
+
+
+def post_is_submitting() -> bool:
+    """True while a submitted post is still allowed to be confirming."""
+    return time.monotonic() < _POST_SUBMIT_UNTIL
+
+
+def dismissal_protected() -> Optional[str]:
+    """Why the Sentinel must not dismiss right now, or None if it may act.
+
+    Returns a label rather than a bare bool so the log can say *which* state it
+    is protecting. "Sentinel holding fire: composer is mounting" is a far more
+    useful line during an incident than a generic suppression message.
+    """
+    if post_is_submitting():
+        return "a submitted post is confirming"
+    if composer_is_mounting():
+        return "a compose dialog is still mounting"
+    return None
 
 
 class ModalSentinel:
@@ -76,22 +113,21 @@ class ModalSentinel:
         except Exception as e:
             logger.error("Sentinel modal check failed: %s", e)
             return False
-        if has_modal and composer_is_mounting():
-            logger.info(
-                "Sentinel holding fire: a compose dialog is still mounting "
-                "(%.1fs of grace left)",
-                max(0.0, _COMPOSER_MOUNT_UNTIL - time.monotonic()),
-            )
-            return False
+        if has_modal:
+            reason = dismissal_protected()
+            if reason:
+                logger.info("Sentinel holding fire: %s", reason)
+                return False
         return bool(has_modal)
 
     @staticmethod
     async def dismiss_modal(cdp: CDPEngine) -> bool:
         """Emits Escape key event or clicks standard dismiss buttons."""
-        if composer_is_mounting():
-            # The ESC_MODAL recovery arm lands here while a composer is opening,
-            # which is precisely when it must not fire.
-            logger.info("Dismiss suppressed: composer is mounting")
+        reason = dismissal_protected()
+        if reason:
+            # ESC_MODAL recovery lands here while a composer is opening or a
+            # post is confirming, which is precisely when it must not fire.
+            logger.info("Dismiss suppressed: %s", reason)
             return False
         try:
             result = await cdp.eval_js(

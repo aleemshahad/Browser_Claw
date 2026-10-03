@@ -9,10 +9,12 @@ Core atomic primitives:
   - type_text(css_selector, text, human_delay_ms) -> bool
   - scroll(delta_y) -> bool
   - eval_js(expression) -> Any
-  - wait_for_selector(css_selector, timeout_sec) -> bool
+  - wait_until(condition, timeout_sec) -> dict      <- state-driven wait
+  - capture_bbox_screenshot(path, condition) -> str  <- proof-of-work capture
 """
 
 import asyncio
+import base64
 import json
 import logging
 import re
@@ -24,6 +26,8 @@ from typing import Any, Dict, List, Optional
 
 import websockets
 
+from core.conditions import resolve as resolve_condition
+
 logger = logging.getLogger("nexus.cdp")
 
 CDP_HOST = "127.0.0.1"
@@ -31,6 +35,12 @@ CDP_PORT = 9222
 CDP_VERSION = "1.3"
 CMD_TIMEOUT_SEC = 30.0
 EVAL_TIMEOUT_SEC = 15.0
+
+# How often a state condition is re-probed. 250ms is the project's one and only
+# wait cadence: fast enough that a page which is ready the instant we look costs
+# nothing, slow enough that polling a busy main thread does not starve the very
+# event loop the page is trying to run on.
+POLL_INTERVAL_MS = 250
 
 # Anchored to the repo root, not the CWD, for the same reason
 # bridge/gemini_session.py anchors its state file: the worker can be started
@@ -848,6 +858,190 @@ class CDPEngine:
         except Exception as e:
             logger.error("CDP eval_js failed: %s", e)
             return None
+
+    async def wait_until(self, condition: str, timeout_sec: float = 0.0,
+                         args: Optional[Dict[str, Any]] = None,
+                         poll_interval_ms: int = POLL_INTERVAL_MS) -> Dict[str, Any]:
+        """Block until a named state condition holds. No fixed sleep, ever.
+
+        This is the single primitive the whole state-driven architecture rests
+        on. The contract says WHAT must be true; this decides WHEN it is, by
+        re-probing every `poll_interval_ms` and returning on the first truthy
+        answer. A page that satisfies the condition in 900ms costs 900ms, not
+        the 25s a hardcoded sleep would have burned.
+
+        A stuck page is the reason the probe is time-boxed and the failure is
+        reported rather than raised. After a publish click, `Runtime.evaluate`
+        can stop answering for tens of seconds while the main thread rebuilds
+        the feed. Treating that as "not yet" and continuing to poll lets the
+        page recover inside the wait instead of failing the step instantly; only
+        the overall deadline ends it.
+
+        The returned dict is the evidence trail for a proof-of-work pipeline:
+        `elapsed_ms` shows how long the wait really cost, so a flow that waits
+        0.2s can be distinguished from one that waits 30s.
+        """
+        started = time.monotonic()
+        result: Dict[str, Any] = {
+            "condition": str(condition),
+            "satisfied": False,
+            "timed_out": False,
+            "elapsed_ms": 0.0,
+            "polls": 0,
+            "probe_errors": 0,
+            "timeout_sec": 0.0,
+        }
+        if not self._connected:
+            result["error"] = "CDP session is not connected"
+            return result
+
+        try:
+            cond = resolve_condition(condition)
+        except KeyError as exc:
+            # An unknown condition is a configuration bug, not a slow page.
+            # Surface it as a hard error so it cannot masquerade as a timeout.
+            result["error"] = str(exc)
+            return result
+
+        timeout = float(timeout_sec or cond.default_timeout_sec)
+        result["timeout_sec"] = timeout
+        probe = cond.probe_js(args)
+        pre = cond.pre_js(args)
+
+        if pre:
+            try:
+                await self.eval_js(pre, timeout_sec=5.0)
+            except Exception as exc:
+                logger.warning("Condition %s pre-hook failed: %s", condition, exc)
+
+        interval = max(0.05, float(poll_interval_ms) / 1000.0)
+        # Probe immediately, then sleep: the first check costs no interval, so
+        # an already-satisfied condition returns in one round trip.
+        while True:
+            value = await self.eval_js(probe, timeout_sec=5.0)
+            result["polls"] += 1
+            if value:
+                result["satisfied"] = True
+                break
+            remaining = timeout - (time.monotonic() - started)
+            if remaining <= 0:
+                result["timed_out"] = True
+                break
+            await asyncio.sleep(min(interval, remaining))
+
+        result["elapsed_ms"] = round((time.monotonic() - started) * 1000.0, 1)
+        if result["satisfied"]:
+            logger.info("Condition %s satisfied after %d poll(s) in %.0fms",
+                        condition, result["polls"], result["elapsed_ms"])
+        else:
+            logger.warning("Condition %s NOT satisfied after %.1fs (%d polls, %d probe errors)",
+                           condition, timeout, result["polls"], result["probe_errors"])
+        return result
+
+    async def count_images(self, min_width: int = 200) -> int:
+        """Count rendered images, so a wait can target the NEWEST one.
+
+        Used to snapshot the baseline before an action: `IMAGE_RENDERED` with
+        `before=N` then only fires once image N+1 exists, instead of latching
+        onto an image that was already on screen.
+        """
+        script = (
+            "(() => { return Array.from(document.querySelectorAll('img'))"
+            ".filter(i => { const r = i.getBoundingClientRect();"
+            " return r.width > " + str(int(min_width)) + " && i.complete"
+            " && (i.naturalWidth || 0) > 0; }).length; })()"
+        )
+        value = await self.eval_js(script, timeout_sec=5.0)
+        return int(value) if isinstance(value, (int, float)) else 0
+
+    async def capture_bbox_screenshot(self, path: str, selector: str = "",
+                                     condition: str = "", args: Optional[Dict] = None,
+                                     padding: int = 8,
+                                     capture_beyond_viewport: bool = True
+                                     ) -> Optional[str]:
+        """Screenshot a clip rectangle from the page via `Page.captureScreenshot`.
+
+        This replaces the old download-the-blob dance for grabbing a Gemini
+        image. That path had to find a download button, await a file, then
+        re-read the DOM, and every one of those steps could fail in a way that
+        looked like "Gemini refused to generate".
+
+        Clipping the already-painted pixels is strictly more robust: if the
+        image is visible, the bytes are on screen, so the capture cannot fail
+        for a reason unrelated to the image existing. The rect is resolved from
+        a condition probe (default: the newest rendered image) or a selector.
+
+        Returns the written path, or None with the reason logged.
+        """
+        if not self._connected:
+            logger.error("capture_bbox_screenshot: CDP session is not connected")
+            return None
+
+        rect = None
+        if condition:
+            cond = resolve_condition(condition)
+            rect_script = cond.rect_js(args) if hasattr(cond, "rect_js") else None
+            if rect_script is None:
+                # Fall back to locating the target element generically.
+                rect_script = (
+                    "(() => { const imgs = Array.from(document.querySelectorAll('img'))"
+                    ".filter(i => { const r = i.getBoundingClientRect();"
+                    " return r.width > 200 && r.height > 100 && i.complete"
+                    " && (i.naturalWidth || 0) > 0; });"
+                    " const el = imgs[imgs.length - 1]; if (!el) return null;"
+                    " const r = el.getBoundingClientRect();"
+                    " return {x: r.left, y: r.top, width: r.width, height: r.height}; })()"
+                )
+            rect = await self.eval_js(rect_script, timeout_sec=8.0)
+        elif selector:
+            rect = await self.eval_js(
+                "(() => { const el = document.querySelector(" + json.dumps(selector)
+                + "); if (!el) return null; el.scrollIntoView({block: 'center'});"
+                " const r = el.getBoundingClientRect();"
+                " return {x: r.left, y: r.top, width: r.width, height: r.height}; })()",
+                timeout_sec=8.0,
+            )
+
+        if not isinstance(rect, dict) or not rect.get("width"):
+            logger.error("capture_bbox_screenshot: could not resolve a bounding box")
+            return None
+
+        # Page.captureScreenshot clips in CSS pixels relative to the viewport,
+        # and needs a positive scale with an integral width/height.
+        pad = int(padding)
+        clip = {
+            "x": max(0.0, float(rect.get("x", 0.0)) - pad),
+            "y": max(0.0, float(rect.get("y", 0.0)) - pad),
+            "width": float(rect.get("width", 0.0)) + pad * 2,
+            "height": float(rect.get("height", 0.0)) + pad * 2,
+            "scale": 1.0,
+        }
+        clip["width"] = max(1.0, clip["width"])
+        clip["height"] = max(1.0, clip["height"])
+        try:
+            result = await self.session._send_cmd("Page.captureScreenshot", {
+                "format": "png",
+                "clip": clip,
+                "captureBeyondViewport": bool(capture_beyond_viewport),
+            })
+        except Exception as exc:
+            logger.error("capture_bbox_screenshot: CDP capture failed: %s", exc)
+            return None
+        encoded = result.get("data", "")
+        if not encoded:
+            logger.error("capture_bbox_screenshot: CDP returned no image data")
+            return None
+
+        out = Path(path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            out.write_bytes(base64.b64decode(encoded))
+        except Exception as exc:
+            logger.error("capture_bbox_screenshot: could not write %s: %s", out, exc)
+            return None
+        logger.info("Captured %s (clip %.0fx%.0f at %.0f,%.0f)",
+                    out.name, clip["width"], clip["height"], clip["x"], clip["y"])
+        return str(out)
 
     async def wait_for_selector(self, css_selector: str, timeout_sec: float = 5.0) -> bool:
         """Wait for a CSS selector to appear in the DOM."""
