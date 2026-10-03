@@ -105,7 +105,7 @@ flake8 main.py agent agents browser core skills workers tests panel run_panel.py
 flake8 main.py agent agents browser core skills workers tests panel run_panel.py --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
 ```
 
-**Note**: No `pytest.ini`, `pyproject.toml`, `setup.cfg`, or `conftest.py`. Pytest uses default discovery. The v07 tests use a custom `_common.py` harness, not pytest.
+**Note**: There is a `pytest.ini`, but it only registers the `probe` marker; it sets no `addopts` and no `testpaths`, so discovery is still pytest's default. There is no `pyproject.toml`, `setup.cfg`, or `conftest.py`. The v07 tests use a custom `_common.py` harness, not pytest.
 
 ## Key Configuration
 
@@ -144,17 +144,9 @@ run_panel.py (Control Panel launcher, no arguments)
 
 **Important**: Both `agent/` and `agents/` directories exist. `agent/` holds the primary role/task/runtime system. `agents/` holds `tiny_brain_agent.py` (the Discord bot agent). `autopilot/` is the config-driven runner introduced as the primary UX.
 
-## Key Configuration
-
-- **`nexus_control.json`**: Main v09 control file. `social_settings` controls platforms and dry-run behavior; `runtime.loop` controls continuous vs single-pass. Mission/autopilot settings remain available for the role-driven path. `discord.webhook_env` names the env var for the webhook — never put a real URL in this file.
-- **`config/flows.json`**: Declarative v09 mission registry; add a platform URL and ordered intents here. Never add a selector to it — `core/intents.py` rejects one at load time.
-- **`config/default_config.json`**: Default config with role definitions, environment features, and version-specific training parameters.
-- **`config/strategy.json`**: Editorial strategy used by Gemini for captions, CTAs, and the shared cycle banner.
-- **Browser**: Chrome remote-debugging on port `9222`. `attach_first: true` means ChromeManager tries to attach to an existing Chrome instance first. Start Chrome with `--remote-debugging-port=9222 --user-data-dir=<path>` to enable attach-first.
-
 ## Browser Automation
 
-- **Selenium + Chrome is the primary browser engine**. Do not switch to Playwright.
+- **CDP over WebSocket is the only browser engine**. `browser/cdp_engine.py` is what `main.py` and `bridge/gemini_session.py` actually use. `workers/selenium_worker.py` and `browser/chrome_manager.py` are the legacy Selenium path: nothing in the v09 publish path imports them, so an edit there has no effect on a real cycle. Do not add new work to them, and do not introduce Playwright.
 - **v09 CDP path**: `main.py` and `bridge/gemini_session.py` use the native `browser/cdp_engine.py` WebSocket client on port `9222`; `core/semantic_finder.py` resolves browser intents and `core/doctor.py` provides screenshot-guided Gemini recovery.
 - `ChromeManager` is a singleton: tries attach-first on port 9222, then auto-launch with the configured profile.
 - `ChromeManager._launch_with_options()` uses `Service()` which auto-discovers chromedriver via `selenium-manager`. It does NOT use `webdriver-manager` (was removed because it hung on network downloads).
@@ -225,7 +217,16 @@ Groq feedback supervises experiments only — it cannot declare a mission succes
 
 ## CI
 
-GitHub Actions (`.github/workflows/python-package.yml`) runs on push/PR to `main` with Python 3.9, 3.10, 3.11 on Ubuntu-latest. It installs `flake8` and `pytest`, runs flake8 linting, then `pytest`.
+GitHub Actions (`.github/workflows/python-package.yml`) runs on **every** branch (`branches: ["**"]`), on push and pull request, across a 2x2 matrix of Ubuntu and Windows on Python 3.11 and 3.12. It installs `flake8`, `pytest`, and `pytest-timeout`, then byte-compiles, hard-lints, runs the suite under `--timeout=120`, and runs the low-RAM checks.
+
+Two rules the workflow exists to enforce:
+
+- **The target list is the whole repository.** `panel/`, `run_panel.py`, and the `v01`-`v08` research dirs used to be excluded, which is how a file whose first line was a markdown title instead of a docstring, and an `np.array()` call with no numpy import, both survived in the tree. If you add a directory, add it to `TARGETS` too.
+- **Windows is checked on purpose.** Every encoding failure this project has had was Windows-only: the BOM that blanked the config files, and em-dash corruption from PowerShell rewrites. Ubuntu was the only platform being tested while the code runs on Windows. Steps set `shell: bash` because they use POSIX test syntax and rely on `$TARGETS` word-splitting.
+
+3.9 and 3.10 are deliberately excluded: the live path uses PEP 604 annotations (`str | None`), which is a `SyntaxError` on those versions.
+
+A separate `config-integrity` job asserts the five JSON config files are UTF-8, BOM-free, and parse, and scans the tree for credential-shaped strings. Its Discord pattern matches a numeric id plus a long token rather than the bare `/webhooks/` path, so the documented `YOUR_REAL_HOOK` placeholder in `README.md` and this file do not trip it.
 
 ## Discord Test
 
