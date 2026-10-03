@@ -402,6 +402,66 @@ def test_contract_refuses_to_attach_a_banner_that_does_not_exist(monkeypatch):
     assert any(s.action == "POST" for s in contract.steps)
 
 
+class _AttachCDP:
+    """Answers the two questions _attach_banner asks, and nothing else."""
+
+    def __init__(self, preview_appears: bool):
+        self.preview_appears = preview_appears
+        self.assigned: list = []
+
+    async def wait_for_selector(self, selector, timeout_sec=None):
+        return True
+
+    async def set_file_input_files(self, selector, paths):
+        self.assigned.append((selector, paths))
+        return True
+
+    async def eval_js(self, script, timeout_sec=None, **kw):
+        return self.preview_appears
+
+
+def _supervisor_for(cdp):
+    from agent.bandit_supervisor import BanditSupervisor
+
+    sup = BanditSupervisor.__new__(BanditSupervisor)
+    sup.cdp = cdp
+    return sup
+
+
+def test_attach_reports_failure_when_the_image_never_renders():
+    """Assigning a file is not proof that a picture appeared.
+
+    Facebook re-renders its composer asynchronously, so CDP can accept a valid
+    file for the hidden input and still produce no thumbnail. Reporting success
+    there published a real post with no artwork and scored it as a pass.
+    """
+    import asyncio
+
+    from agent.bandit_supervisor import BanditSupervisor
+
+    cdp = _AttachCDP(preview_appears=False)
+    sup = _supervisor_for(cdp)
+    # Bound the wait: the real implementation polls until a deadline.
+    ok = asyncio.run(
+        BanditSupervisor._confirm_media_attached(sup, "facebook", timeout=0.3)
+    )
+    assert ok is False, "must not claim an image was attached when none rendered"
+
+
+def test_attach_succeeds_once_a_preview_renders():
+    """The normal path still passes, so the guard does not block every upload."""
+    import asyncio
+
+    from agent.bandit_supervisor import BanditSupervisor
+
+    cdp = _AttachCDP(preview_appears=True)
+    sup = _supervisor_for(cdp)
+    ok = asyncio.run(
+        BanditSupervisor._confirm_media_attached(sup, "facebook", timeout=2.0)
+    )
+    assert ok is True
+
+
 # ---------------------------------------------------------------------------
 # Task 1b: the composer trigger is scrolled to and actually clicked
 # ---------------------------------------------------------------------------

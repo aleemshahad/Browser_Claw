@@ -192,6 +192,41 @@ def test_publish_search_does_not_open_a_post_action_menu():
 
 
 @requires_node
+def test_publish_search_prefers_post_over_schedule_post():
+    """X offers both "Post" and "Schedule post"; scheduling is not publishing.
+
+    Matching is a substring test, so "Schedule post" contains "post" and was a
+    legal candidate. Being a smaller secondary control it won the area tiebreak,
+    so a live cycle clicked it and queued the draft for later while reporting
+    that the post had gone out.
+    """
+    elements = [
+        {"rect": [640, 700, 88, 36], "innerText": "Post"},
+        {"rect": [540, 700, 74, 32], "innerText": "Schedule post"},
+    ]
+    chosen = run_search(elements, ("post", "publish", "tweet", "share"),
+                        PUBLISH_DISQUALIFIERS, selector="[role='button'], button")
+    assert chosen is not None
+    assert "schedule" not in chosen["label"].lower(), chosen
+    assert chosen["label"].strip().lower() == "post", chosen
+
+
+@requires_node
+def test_schedule_post_still_matches_when_it_is_the_only_option():
+    """Excluding "schedule" must not make an unpublishable composer clickable.
+
+    If every publish candidate is disqualified the finder has to report failure
+    rather than fall through to the control we just excluded.
+    """
+    elements = [
+        {"rect": [540, 700, 74, 32], "innerText": "Schedule post"},
+    ]
+    chosen = run_search(elements, ("post", "publish", "tweet", "share"),
+                        PUBLISH_DISQUALIFIERS, selector="[role='button'], button")
+    assert chosen is None, chosen
+
+
+@requires_node
 def test_zero_size_and_occluded_candidates_are_rejected():
     """A collapsed element, or one behind an overlay, must lose to a real one."""
     elements = [

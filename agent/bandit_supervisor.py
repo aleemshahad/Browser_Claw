@@ -650,9 +650,56 @@ class BanditSupervisor:
         if not await self.cdp.wait_for_selector(file_input, timeout_sec=2.0):
             logger.error("[%s] image file input did not appear", platform)
             return False
-        return await self.cdp.set_file_input_files(
+        if not await self.cdp.set_file_input_files(
             file_input, [str(Path(path).resolve())]
+        ):
+            return False
+        # CDP accepting the assignment is not the same as the image appearing.
+        # Facebook re-renders its composer asynchronously, so the input can be
+        # handed a valid file and still produce no thumbnail, and a post that
+        # went out with no artwork is a published post that cannot be taken
+        # back. Reporting the attach as done without looking made a Facebook
+        # cycle pass with reward while the banner was silently absent.
+        return await self._confirm_media_attached(platform, timeout)
+
+    async def _confirm_media_attached(self, platform: str, timeout: float) -> bool:
+        """Wait for the platform to actually render a preview of what we attached.
+
+        The probe looks for an <img> that is not the platform's own chrome, or an
+        explicitly marked preview, rather than any image at all: every one of
+        these pages is full of avatars and icons, so counting images would pass
+        on a page where our own upload silently failed.
+        """
+        preview_selectors = (
+            "div[aria-label='Photo/video preview'] img",
+            "div[data-testid='swipeable-area-media-viewer'] img",
+            "img[alt='Photo preview']",
+            "div[aria-describedby*='local_image'] img",
+            "div[data-testid='media'] img",
         )
+        deadline = asyncio.get_running_loop().time() + min(timeout, 8.0)
+        while True:
+            for selector in preview_selectors:
+                try:
+                    if await self.cdp.eval_js(
+                        "(() => { const el = document.querySelector("
+                        + json.dumps(selector) + "); if (!el) return false; "
+                        "const r = el.getBoundingClientRect(); "
+                        "return r.width > 8 && r.height > 8; })()",
+                        timeout_sec=3.0,
+                    ):
+                        logger.info("[%s] image preview rendered", platform)
+                        return True
+                except Exception:
+                    continue
+            if asyncio.get_running_loop().time() >= deadline:
+                logger.error(
+                    "[%s] artwork was assigned to the file input but no preview "
+                    "rendered; treating the attach as failed rather than "
+                    "publishing a post with no image", platform,
+                )
+                return False
+            await asyncio.sleep(0.25)
 
     async def _capture_post_url(self, platform: str, post_text: str = "") -> str:
         """Grab the permalink of the post we just published.

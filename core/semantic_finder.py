@@ -46,9 +46,17 @@ TRIGGER_DISQUALIFIERS = (
 # overflow button is a `div[role='button']` whose label also contains "post", so
 # an unqualified search for a publish action can open a menu on an older post
 # instead of submitting the draft.
+#
+# "schedule" is here for X, and it fails in exactly the way the overflow button
+# does. X's composer offers both "Post" and "Schedule post". Matching is a
+# substring test, so "Schedule post" contains "post" and is a legal match; being
+# a small secondary control it then wins the area tiebreak against the real Post
+# button, and the draft is silently queued for later instead of published. The
+# label alone cannot separate them, so the intent has to be excluded by name.
 PUBLISH_DISQUALIFIERS = TRIGGER_DISQUALIFIERS + (
     "cancel",
     "discard",
+    "schedule",
 )
 
 
