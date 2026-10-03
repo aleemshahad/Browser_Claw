@@ -14,12 +14,14 @@ run moves to the next platform, which is what makes the loop self-improving.
 import asyncio
 import json
 import logging
-import random
+import shutil
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from agent.platform_specs import fit_text
+from agent.task_manager import TaskManager
 from browser.cdp_engine import (
     CDPEngine,
     close_tab,
@@ -27,11 +29,25 @@ from browser.cdp_engine import (
     list_page_targets,
     open_tab,
 )
+from core import diagnostics
+from core.circuit_breaker import CircuitBreaker, CircuitOpen
+from core.mission_state import MissionState
 
 logger = logging.getLogger("nexus.main")
 
 BASE = Path(__file__).resolve().parent
 RESULTS_FILE = BASE / "results" / "v09_cycle_results.json"
+# Shared task ledger. Matches core/control_loader.py's "task_state_file", so the
+# v09 cycle and the role-driven runtime read and write one set of task records.
+TASKS_FILE = BASE / "results" / "tasks.json"
+# Step flags and artifacts for the shared cycle. Distinct from the task ledger
+# above: that records which platform tasks are done, this records which STEPS of
+# the current cycle already produced output, so a step is never re-run just
+# because the cycle restarted.
+STATE_FILE = BASE / "results" / "mission_state.json"
+# Where the breaker persists strikes, so a restart cannot launder a condition
+# that has already failed three times.
+BREAKER_FILE = BASE / "results" / "circuit_breaker.json"
 ACTIVITY_FILE = BASE / "data" / "activity_history.json"
 STRATEGY_FILE = BASE / "config" / "strategy.json"
 FLOW_FILE = BASE / "config" / "flows.json"
@@ -57,13 +73,48 @@ def load_control(path: str) -> Dict[str, Any]:
 
 
 def load_flows() -> Dict[str, Dict[str, Any]]:
-    """Load the declarative platform mission registry."""
+    """Load the declarative platform mission registry.
+
+    A hand-written selector anywhere in the registry is a startup error, not a
+    warning. The whole point of the state-driven architecture is that the user
+    never opens DevTools, so a flow containing `div[role='textbox']` is either a
+    leftover from the old format or a misunderstanding that would reintroduce
+    exactly the brittleness this design removed.
+    """
+    from core.intents import assert_selector_free
+
     try:
         data = json.loads(FLOW_FILE.read_text(encoding="utf-8-sig"))
-        return data if isinstance(data, dict) else {}
     except Exception as exc:
         logger.error("Could not read flow registry %s: %s", FLOW_FILE, exc)
         return {}
+    if not isinstance(data, dict):
+        return {}
+    try:
+        assert_selector_free(data)
+    except Exception as exc:
+        logger.error("%s", exc)
+        return {}
+    return {
+        name: spec for name, spec in data.items()
+        if not str(name).startswith("_") and isinstance(spec, dict)
+    }
+
+
+def platform_flows() -> Dict[str, Dict[str, Any]]:
+    """Registry entries that are publish targets, excluding phase blocks.
+
+    `daily_prep` generates the shared banner once per cycle and carries no URL.
+    Resolving it as a platform handed an empty host to the tab manager, which
+    then tried to open a tab for a page that does not exist — so the cycle died
+    before publishing anything at all.
+    """
+    from core.intents import is_phase
+
+    return {
+        name: spec for name, spec in load_flows().items()
+        if not is_phase(name, spec)
+    }
 
 
 def flow_for(platform: str) -> Dict[str, Any]:
@@ -78,12 +129,13 @@ def flow_url_hint(platform: str) -> str:
 
 def resolve_platforms(control: Dict[str, Any]) -> List[str]:
     """Resolve targets from flows.json, optionally narrowing them safely."""
-    flow_names = list(load_flows())
+    platforms = platform_flows()
+    flow_names = list(platforms)
     configured = (control.get("social_settings", {}) or {}).get("platforms")
     if isinstance(configured, list) and configured:
         allowed = {str(p).lower() for p in configured}
-        return [name for name in flow_names if name in allowed and flow_for(name).get("flow")]
-    return [name for name in flow_names if flow_for(name).get("flow")]
+        return [name for name in flow_names if name in allowed]
+    return flow_names
 
 
 async def tab_is_alive(target: Optional[Dict[str, Any]], timeout: float = 8.0
@@ -214,86 +266,206 @@ async def stage2_gemini_caption(prompt: str) -> Dict[str, Any]:
     return result
 
 
-async def stage2_gemini_banner() -> str:
+def daily_prep_output() -> str:
+    """Where the `daily_prep` phase says the shared banner should land.
+
+    The registry already declares this (`CAPTURE_MEDIA.save_as`), and the
+    platform flows reference the same path. Reading it from here instead of
+    hardcoding it keeps the config truthful: whatever the registry names is the
+    file the banner phase writes and the platforms attach.
+    """
+    from core.intents import mission_of
+
+    spec = load_flows().get("daily_prep")
+    if not isinstance(spec, dict):
+        return ""
+    try:
+        intents = mission_of(spec)
+    except Exception as exc:
+        logger.warning("Could not read daily_prep steps: %s", exc)
+        return ""
+    for intent in intents:
+        if intent.name == "CAPTURE_BANNER":
+            target = str(intent.params.get("save_as") or "").strip()
+            if target:
+                return str((BASE / target) if not Path(target).is_absolute()
+                            else Path(target))
+    return ""
+
+
+async def stage2_gemini_banner(state=None) -> str:
     """STAGE 2: generate the one image shared by every platform this cycle.
 
     Returns a usable banner path, or "" for TEXT-ONLY mode. It does not raise
     and does not return None: the caller decides what a missing banner means,
     and a Gemini outage must never remove platforms from the cycle.
     """
-    from bridge.gemini_session import generate_cycle_banner
+    from bridge.gemini_session import (
+        BANNER_RENDER_CEILING_SEC,
+        generate_cycle_banner,
+    )
 
-    logger.info("STAGE 2: requesting the shared cycle banner from Gemini ...")
+    logger.info("STAGE 2: requesting the shared cycle banner from Gemini "
+                "(hard cap %ss, optional) ...", BANNER_RENDER_CEILING_SEC)
+
+    # Resume instead of regenerating. This is the state-amnesia guard: a cycle
+    # that restarts after a partial failure must not paste a second image prompt
+    # over a banner it already has. `recoverable_image_path` re-checks the file,
+    # so a flag can only skip generation while the artifact is genuinely there.
+    if state is not None:
+        existing = state.recoverable_image_path()
+        if existing:
+            logger.info(
+                "STAGE 2: reusing the banner this mission already produced "
+                "(%s) - not prompting Gemini again", existing,
+            )
+            _record_image_artifact(state, existing, source="resumed")
+            return existing
+
     try:
+        # Artwork is optional, so this call is wrapped twice over: it can raise,
+        # and it can return nothing. Neither outcome is allowed to remove a
+        # platform from the cycle.
         path = await generate_cycle_banner()
     except Exception as exc:
+        # Deliberately NOT falling back to a stock image here. Substituting a
+        # saved default on every failed render would post the identical picture
+        # again on every cycle, which is the repeated-content problem this loop
+        # is supposed to avoid. No image is strictly better than the wrong image.
         logger.warning("STAGE 2: banner generation raised (%s) — degrading", exc)
-        from bridge.gemini_session import fallback_banner_path
-
-        path = fallback_banner_path()
+        path = ""
     path = str(path or "").strip()
+    # Land the bytes at the path the registry promised the platforms, so the
+    # flows' `file:` reference resolves on the very next step.
+    declared = daily_prep_output()
+    if path and declared:
+        try:
+            Path(declared).parent.mkdir(parents=True, exist_ok=True)
+            Path(declared).write_bytes(Path(path).read_bytes())
+            logger.info("STAGE 2: banner stored at declared path %s", declared)
+            path = declared
+        except Exception as exc:
+            logger.warning("STAGE 2: could not write %s (%s) — using %s",
+                           declared, exc, path)
+    if not Path(path).is_file():
+        if path:
+            logger.warning("STAGE 2: banner path %s is not a real file", path)
+        path = ""
     if path:
         logger.info("STAGE 2: shared banner ready at %s", path)
+        if state is not None:
+            _record_image_artifact(state, path, source="generated")
     else:
+        # The single log line for every non-fatal artwork outcome. Mission
+        # continuity matters more than a picture, so the drafted caption ships.
         logger.warning(
-            "STAGE 2: no banner available — running this cycle TEXT-ONLY. "
-            "Publishing continues without artwork."
+            "[WARN] Banner skipped or timed out. "
+            "Falling back to text-only mission."
         )
     return path
 
 
 def build_contract(caption: str, dry_run: bool, platform: str,
                    comment: str = "", banner_path: str = "") -> Any:
-    """Translate one declarative flow into generic supervised actions."""
+    """Compile a user's high-level flow into verifiable engine steps.
+
+    The flow states what should happen; this decides which engine action proves
+    it. Nothing here inspects the DOM or invents a selector, and a flow of any
+    valid length now compiles — the old version demanded one exact five-intent
+    sequence and refused everything else, which made the "declarative" registry
+    declarative in name only.
+    """
     from schema.contracts import ActionContract, AtomicStep
     from bridge.gemini_session import DEFAULT_COMMENT
-    from core.semantic_finder import COMPOSER_SELECTOR
+    from core.intents import (
+        describe,
+        mission_of,
+        require_post_monted,
+        split_mission,
+    )
 
     text = fit_text(caption, platform)
     comment = str(comment or "").strip() or DEFAULT_COMMENT
-    mission = flow_for(platform).get("flow", [])
-    if not mission:
+    spec = flow_for(platform)
+    if not spec:
         raise ValueError(f"No declarative flow registered for {platform}")
-    required = [
-        "DRAFT_CONTENT", "ENSURE_COMPOSER", "TYPE_CAPTION",
-        "PUBLISH_POST", "FIRST_COMMENT",
-    ]
-    if mission != required:
-        raise ValueError(
-            f"Flow for {platform} must exactly match the supported intent sequence"
-        )
 
-    steps = []
-    for intent in mission:
-        if intent == "DRAFT_CONTENT":
-            continue
-        if intent == "ENSURE_COMPOSER":
-            action, payload, assertion = "ENSURE_COMPOSER", {"clear": True, "platform": platform}, "EXISTS"
-        elif intent == "TYPE_CAPTION":
-            action, payload, assertion = "TYPE", {"text": text, "human_delay_ms": 35}, "VALUE_CONTAINS"
-        elif intent == "PUBLISH_POST":
+    intents = mission_of(spec)
+    require_post_monted(intents)
+    _artwork, platform_intents = split_mission(intents)
+    logger.info("[%s] flow: %s", platform, describe(platform_intents))
+
+    steps: List[Any] = []
+
+    def add(action: str, payload: Dict[str, Any], assertion: Optional[str],
+            timeout_sec: float = 5.0, condition: Optional[str] = None) -> None:
+        steps.append(AtomicStep(
+            step_id=len(steps) + 1,
+            action=action,
+            condition=condition,
+            locators=[],
+            payload=payload,
+            assertion=assertion,
+            timeout_sec=timeout_sec,
+        ))
+
+    for intent in platform_intents:
+        if intent.is_wait:
+            # The step IS the proof: a WAIT_UNTIL has no side effect to assert
+            # separately, because it only returns once the state is observed true.
+            add("WAIT_UNTIL",
+                payload={"args": _wait_args(intent, text)},
+                assertion="VERIFIED",
+                timeout_sec=float(intent.timeout_sec or 30.0),
+                condition=intent.condition)
+
+        elif intent.name == "OPEN_COMPOSER":
+            add("ENSURE_COMPOSER", {"clear": True, "platform": platform}, "EXISTS")
+
+        elif intent.name == "TYPE_CAPTION":
+            add("TYPE", {"text": text, "human_delay_ms": 35}, "VALUE_CONTAINS")
+
+        elif intent.name == "ATTACH_MEDIA":
             if dry_run:
                 continue
-            # Artwork is optional. With no banner the contract simply omits the
-            # attach step and posts text only, rather than refusing to run.
-            if banner_path:
-                steps.append(AtomicStep(step_id=len(steps) + 1, action="ATTACH_BANNER", locators=[], payload={"platform": platform, "path": banner_path}, assertion="VERIFIED"))
+            # The flow may name its own file (`file: data/today_banner.png`).
+            # That takes precedence over the cycle banner, so one registry can
+            # point different platforms at different artwork without a code
+            # change. Falls back to the banner the cycle actually generated.
+            #
+            # The existence check is not belt-and-braces: a flow can name a file
+            # that no phase in the cycle ever produces, and handing that path to
+            # CDP would fail deep inside the file-input call with an error that
+            # says nothing about a mistyped filename. Verifying here turns that
+            # into one honest log line and a working text-only post.
+            chosen, source = _resolve_attach_path(intent, banner_path, platform)
+            if chosen:
+                add("ATTACH_BANNER",
+                    {"platform": platform, "path": chosen}, "VERIFIED")
+                if source == "flow":
+                    logger.info("[%s] attaching flow-declared artwork %s",
+                                platform, chosen)
             else:
-                logger.info(
-                    "[%s] TEXT-ONLY contract: no banner to attach", platform
-                )
-            action, payload, assertion = "POST", {"platform": platform}, "VERIFIED"
-        elif intent == "FIRST_COMMENT":
+                # Artwork is optional. With no banner the contract simply omits
+                # the attach step and posts text only, rather than refusing to run.
+                logger.info("[%s] TEXT-ONLY contract: no banner to attach", platform)
+
+        elif intent.name == "SUBMIT_POST":
             if dry_run:
                 continue
-            steps.extend([
-                AtomicStep(step_id=len(steps) + 1, action="WAIT", locators=[], payload={"seconds": random.randint(8, 15)}, assertion=None),
-                AtomicStep(step_id=len(steps) + 1, action="CAPTURE_POST_URL", locators=[], payload={"platform": platform, "text": text}, assertion="VERIFIED"),
-            ])
-            action, payload, assertion = "POST_COMMENT", {"platform": platform, "text": comment}, "VERIFIED"
+            add("POST", {"platform": platform}, "VERIFIED")
+
+        elif intent.name == "POST_FIRST_COMMENT":
+            if dry_run:
+                continue
+            add("CAPTURE_POST_URL", {"platform": platform, "text": text}, "VERIFIED")
+            add("POST_COMMENT", {"platform": platform, "text": comment}, "VERIFIED")
+
         else:
-            raise ValueError(f"Unsupported flow intent {intent!r} for {platform}")
-        steps.append(AtomicStep(step_id=len(steps) + 1, action=action, locators=[{"type": "css", "value": COMPOSER_SELECTOR}] if action == "TYPE" else [], payload=payload, assertion=assertion))
+            # split_mission only lets platform-phase intents through, and the
+            # remaining artwork intents are executed on the Gemini tab.
+            logger.debug("[%s] artwork intent %s handled outside the contract",
+                         platform, intent.name)
 
     return ActionContract(
         contract_id=f"v09-{platform}-pipeline",
@@ -303,6 +475,45 @@ def build_contract(caption: str, dry_run: bool, platform: str,
     )
 
 
+def _resolve_attach_path(intent: Any, banner_path: str, platform: str = "") -> tuple:
+    """Pick the artwork to attach: the flow's own file, else the cycle banner.
+
+    Returns (path, source) where source is "flow" or "cycle", or ("", "") when
+    neither exists — in which case the caller omits the step and posts text.
+    """
+    declared = str(intent.param("file", "") or "").strip()
+    if declared:
+        candidate = Path(declared)
+        if not candidate.is_absolute():
+            candidate = BASE / declared
+        if candidate.is_file():
+            return str(candidate), "flow"
+        cycle = str(banner_path or "").strip()
+        # Only worth complaining when there IS something to substitute. In a
+        # text-only cycle the caller already knows there is no artwork, and
+        # repeating the missing-file warning per platform is pure noise.
+        if cycle and Path(cycle).is_file():
+            logger.warning(
+                "[%s] flow declares artwork %s but that file does not exist; "
+                "using the cycle banner instead. Either create it, or point the "
+                "flow at the file the banner phase actually writes.",
+                platform or "?", declared,
+            )
+    cycle = str(banner_path or "").strip()
+    if cycle and Path(cycle).is_file():
+        return cycle, "cycle"
+    return "", ""
+
+
+def _wait_args(intent: Any, text: str) -> Dict[str, Any]:
+    """Build the probe arguments a condition needs."""
+    from core.conditions import canonical_condition_name
+
+    if canonical_condition_name(intent.condition) == "POST_MOUNTED":
+        return {"text": text}
+    return {}
+
+
 async def prepare_platform(engine: CDPEngine, platform: str) -> None:
     """Put the tab on its canonical compose surface and let it settle.
 
@@ -310,28 +521,33 @@ async def prepare_platform(engine: CDPEngine, platform: str) -> None:
     main thread never goes idle, which starves `Runtime.evaluate`. Navigating to
     the canonical feed and waiting for readiness keeps each cycle predictable.
     """
-    url = str(flow_for(platform).get("url", ""))
+    target_url = str(flow_for(platform).get("url", ""))
     try:
-        url = await engine.get_page_url()
+        current_url = await engine.get_page_url()
     except Exception:
-        url = ""
+        current_url = ""
     # Compare the DOMAIN, not the full URL. Facebook redirects www -> web, so
     # a prefix match re-navigated an already-correct tab on every visit, which
     # threw away the composer and made the freshly published post scroll away.
     hint = flow_url_hint(platform).lower()
-    on_platform = hint in url.lower()
+    on_platform = hint in current_url.lower()
     # A previous run can strand the tab on Facebook's full-page composer route,
     # which renders no dialog and no editor, so every later trigger click is a
     # no-op and the composer lookups all fail. Go back to the feed.
-    if on_platform and platform == "facebook" and "/post/create" in url.lower():
-        logger.info("[facebook] recovering from stranded %s", url)
+    if on_platform and platform == "facebook" and "/post/create" in current_url.lower():
+        logger.info("[facebook] recovering from stranded %s", current_url)
         on_platform = False
     if not on_platform:
-        logger.info("[%s] navigating to %s", platform, url)
-        if not await engine.navigate(url):
+        # Navigate to the FLOW's url, never to whatever the tab happens to be
+        # showing. Overwriting the target with the current page url turns this
+        # into a no-op: every platform then ran its contract against whatever
+        # the previous platform had left behind, which is how a "linkedin" step
+        # ended up clicking around on facebook.com.
+        logger.info("[%s] navigating to %s (was %s)", platform, target_url, current_url)
+        if not await engine.navigate(target_url):
             logger.error(
                 "[%s] navigation to %s never loaded — the tab is unusable",
-                platform, url,
+                platform, target_url,
             )
             return False
     for _ in range(5):
@@ -348,10 +564,19 @@ async def prepare_platform(engine: CDPEngine, platform: str) -> None:
         pass
     # Pre-flight: clear any stray overlay (the notification tray in particular
     # stays open across a tab switch and can swallow the composer click).
+    #
+    # Dialogs are NOT removed unconditionally: Facebook's composer wrapper is
+    # itself a div[role="dialog"], so a blanket purge deletes the very editor we
+    # are about to type into. This mirrors the guard core/sentinel.py applies
+    # before dismissing a dialog, so both paths agree on what is a real modal.
     try:
         await engine.eval_js(
-            "(() => { document.querySelectorAll('[role=\"dialog\"]')"
-            ".forEach(d => d.remove()); return true; })()",
+            "(() => { "
+            "const editor = \"div[role='textbox'][contenteditable='true'], "
+            "div[contenteditable='true']\"; "
+            "document.querySelectorAll('[role=\"dialog\"]').forEach(d => { "
+            "  if (d.querySelector(editor)) return; "
+            "  d.remove(); }); return true; })()",
             timeout_sec=15.0,
         )
         await asyncio.sleep(0.5)
@@ -529,6 +754,31 @@ def record_cycle(outcomes: List[Dict[str, Any]]) -> None:
         logger.warning("Could not record cycle results: %s", exc)
 
 
+def last_cycle_reason() -> str:
+    """The most specific reason the newest recorded cycle produced.
+
+    The halt banner quotes this instead of "not verified" because an operator
+    reading a stopped worker needs the actual cause, and the newest cycle
+    record is the only place that cause was ever written down.
+    """
+    try:
+        if not RESULTS_FILE.exists():
+            return "not verified"
+        history = json.loads(RESULTS_FILE.read_text(encoding="utf-8"))
+        if not history:
+            return "not verified"
+        outcomes = history[-1].get("outcomes") or []
+        reasons = [
+            str(o.get("reason") or "").strip()
+            for o in outcomes if o.get("reason")
+        ]
+        if not reasons:
+            return "not verified"
+        return "; ".join(reasons[:3])
+    except (OSError, ValueError, IndexError):
+        return "not verified"
+
+
 def log_activity(entry: Dict[str, Any]) -> None:
     """Append one platform visit to data/activity_history.json."""
     try:
@@ -548,9 +798,140 @@ def log_activity(entry: Dict[str, Any]) -> None:
         logger.warning("Could not write activity history: %s", exc)
 
 
+def _record_image_artifact(state, path: str, source: str = "") -> bool:
+    """Persist the banner artifact on the mission state, best effort.
+
+    Never raises: losing the tracker is bad, but aborting a cycle that already
+    has usable artwork over a bookkeeping write would be worse.
+    """
+    try:
+        recorded = state.mark_image_ready(path, source=source)
+        if recorded:
+            logger.info(
+                "STAGE 2: image artifact recorded (%s, %s bytes)",
+                state.get_artifact("image_source", source),
+                state.get_artifact("image_bytes", 0),
+            )
+        return recorded
+    except Exception as exc:
+        diagnostics.log_failure(
+            logger, "Could not record the image artifact on mission state",
+            exc, context="mission_state",
+        )
+        return False
+
+
+def load_role_identity() -> tuple:
+    """Read the agent's role and objective from the strategy/persona configs.
+
+    The role is not decoration: it is stamped onto every task record so a run
+    can be audited afterwards ("which role published this?").
+
+    Precedence is persona > strategy > built-in default. `persona.json` is the
+    human-editable, per-operator file and it wins for BOTH fields. Previously
+    persona overrode the role but could never set the objective: the line read
+    `objective or persona_objective`, and since strategy.json always supplies an
+    objective that branch was unreachable, so a persona objective was silently
+    discarded.
+    """
+    role = "Growth & Automation Lead for Nexus Automation"
+    objective = ""
+
+    strategy_path = BASE / "config" / "strategy.json"
+    if strategy_path.is_file():
+        try:
+            data = json.loads(strategy_path.read_text(encoding="utf-8-sig"))
+            directives = data.get("agent_directives", {}) or {}
+            role = str(directives.get("role") or role).strip() or role
+            objective = str(directives.get("objective") or objective).strip()
+        except Exception as exc:
+            logger.warning("Could not read strategy.json: %s", exc)
+
+    persona_path = BASE / "config" / "persona.json"
+    if persona_path.is_file():
+        try:
+            data = json.loads(persona_path.read_text(encoding="utf-8-sig"))
+            persona = data.get("persona", data) or {}
+            role = str(persona.get("role") or role).strip() or role
+            persona_objective = str(persona.get("objective") or "").strip()
+            if persona_objective:
+                objective = persona_objective
+        except Exception as exc:
+            logger.warning("Could not read persona.json: %s", exc)
+
+    return role, objective
+
+
+def plan_platform_tasks(platforms: List[str], role: str, objective: str,
+                        mission_id: str) -> List[Dict[str, Any]]:
+    """Bind each platform in flows.json to one persisted, trackable task.
+
+    The id is derived from the platform, not a random uuid, so a task keeps its
+    identity across cycles and can be found again by name.
+    """
+    tasks = []
+    for priority, name in enumerate(platforms):
+        tasks.append({
+            "id": f"publish-{name}",
+            "mission_id": mission_id,
+            "title": f"Publish to {name}",
+            "description": (
+                f"Open the {name} composer over CDP, type the drafted caption, "
+                f"publish, then land the first comment."
+            ),
+            "objective": objective,
+            "priority": 100 - priority,
+            "status": "READY",
+            "max_retries": 1,
+        })
+    return tasks
+
+
 async def run_cycle(control: Dict[str, Any]) -> int:
-    """One full pass: per platform, draft fresh content then post + first-comment."""
+    """One full pass: per platform, draft fresh content then post + first-comment.
+
+    Bounded on purpose. Every individual CDP call has its own timeout, but a sum
+    of unbounded calls is still an unbounded cycle, and `runtime.loop` would
+    then re-enter it forever. The watchdog below is the last line of defence
+    against a hang that no single timeout covers.
+    """
+    runtime = (control.get("runtime", {}) or {})
+    budget = float(runtime.get("cycle_timeout_seconds", 600))
+    mission_id = resolve_mission_id(runtime)
+    try:
+        return await asyncio.wait_for(
+            _run_cycle(control,
+                       state=MissionState(STATE_FILE, mission_id),
+                       breaker=CircuitBreaker(BREAKER_FILE)),
+            timeout=budget,
+        )
+    except asyncio.TimeoutError:
+        logger.error(
+            "STAGE 9: cycle exceeded its %ss budget — aborting this pass so the "
+            "worker can report and continue", budget,
+        )
+        return 1
+    except CircuitOpen as exc:
+        # The run is over by decision, not by accident. Returned as a distinct
+        # code so the loop below can tell "this failed, try later" from "stop".
+        logger.error("Circuit breaker refused to start a cycle: %s", exc)
+        return 2
+
+
+async def _run_cycle(control: Dict[str, Any], state=None, breaker=None) -> int:
     from bridge.gemini_session import build_prompt
+
+    runtime = control.get("runtime", {}) or {}
+    mission_id = resolve_mission_id(runtime)
+
+    # A breaker latched from a previous process is respected before anything
+    # touches a browser. Without this a restart would present a clean slate and
+    # the loop would resume the exact behaviour that was already stopped.
+    if breaker is None:
+        breaker = CircuitBreaker(BREAKER_FILE)
+    breaker.guard("cycle")
+
+    state = state if state is not None else MissionState(STATE_FILE, mission_id)
 
     # Chrome can be closed or restarted underneath us. Bailing out cleanly here
     # is far better than letting every CDP call retry a dead endpoint and bury
@@ -570,6 +951,37 @@ async def run_cycle(control: Dict[str, Any]) -> int:
         platforms, dry_run, cooldown,
     )
 
+    # Role identity + per-platform task records. This is what turns the loop
+    # from "do the same thing every 60s" into "work a task list": each platform
+    # is a named task that is marked DONE when it publishes.
+    role, objective = load_role_identity()
+    logger.info("[NEXUS] role=%s", role)
+    if objective:
+        logger.info("[NEXUS] objective=%s", objective)
+
+    if not platforms:
+        logger.error("STAGE 0: flows.json registered no platforms — nothing to do")
+        return 1
+
+    manager = TaskManager(TASKS_FILE)
+    manager.ensure_tasks(plan_platform_tasks(platforms, role, objective, mission_id),
+                         role, mission_id)
+    pending = [n for n in platforms
+               if (manager._task_by_id(f"publish-{n}", mission_id) or {}).get(
+                   "status") != "COMPLETED"]
+    if not pending:
+        # Standby: today's mission is already satisfied. Re-posting identical
+        # copy on a 60s timer is spam and gets the account restricted, so the
+        # correct autonomous action is to stop, not to try harder.
+        logger.info(
+            "[NEXUS] Today's platform tasks completed successfully. "
+            "Standby mode active."
+        )
+        return 0
+    if len(pending) != len(platforms):
+        logger.info("[NEXUS] resuming: %s still open (%s already COMPLETED)",
+                    pending, [p for p in platforms if p not in pending])
+
     tabs = await enforce_two_tabs(platforms)
     if not tabs.get("gemini"):
         logger.error("STAGE 1: no Gemini tab and could not open one")
@@ -582,7 +994,7 @@ async def run_cycle(control: Dict[str, Any]) -> int:
     # missing default banner all resolve to "" here and the cycle proceeds
     # text-only. Aborting the whole cycle over an image would be a strictly
     # worse failure than posting without one.
-    banner_path = await stage2_gemini_banner()
+    banner_path = await stage2_gemini_banner(state)
     banner_mode = "banner" if banner_path else "text-only"
     logger.info("STAGE 2: artwork mode = %s", banner_mode)
 
@@ -596,7 +1008,25 @@ async def run_cycle(control: Dict[str, Any]) -> int:
     comment = ""
     # Advances every draft so each one asks Gemini for a different angle.
     variant = 0
-    for index, name in enumerate(platforms):
+    for index, name in enumerate(pending):
+        # Checked BEFORE drafting a caption. A latched breaker must cost zero
+        # Gemini calls, not one wasted prompt per platform per cycle: the whole
+        # point of the breaker is that the condition survives a restart, and a
+        # post-hoc check would still spend a prompt discovering what it already
+        # knew. The task stays OPEN so a re-arm resumes it.
+        if breaker.is_tripped(f"platform:{name}"):
+            logger.error(
+                "[%s] SKIPPED: circuit breaker is latched open for this "
+                "platform. Run `python main.py --rearm` after fixing the cause.",
+                name,
+            )
+            task = manager._task_by_id(f"publish-{name}", mission_id)
+            if task:
+                manager.mark_not_verified(
+                    task, "circuit breaker latched for this platform",
+                )
+            continue
+
         result = await stage2_gemini_caption(
             build_prompt(platform=name, variant=variant)
         )
@@ -622,6 +1052,11 @@ async def run_cycle(control: Dict[str, Any]) -> int:
                 "reason": "duplicate of an earlier post in this cycle",
                 "ts": int(time.time()),
             })
+            task = manager._task_by_id(f"publish-{name}", mission_id)
+            if task:
+                manager.mark_not_verified(
+                    task, "draft duplicated an earlier post this cycle",
+                )
             continue
         if not caption:
             logger.error(
@@ -634,6 +1069,9 @@ async def run_cycle(control: Dict[str, Any]) -> int:
             }
             log_activity(outcome)
             outcomes.append(outcome)
+            task = manager._task_by_id(f"publish-{name}", mission_id)
+            if task:
+                manager.fail(task, "no caption drafted")
             continue
         outcome = await visit_platform(name, caption, dry_run, comment, banner_path,
                                        social=tabs.get("social"))
@@ -650,7 +1088,50 @@ async def run_cycle(control: Dict[str, Any]) -> int:
         outcome["ts"] = int(time.time())
         log_activity(outcome)
         outcomes.append(outcome)
-        if index < len(platforms) - 1:
+
+        # Task identity: a platform is DONE only when the page itself confirmed
+        # the post AND the first comment. Anything else stays open so the next
+        # cycle retries it instead of silently moving on.
+        task = manager._task_by_id(f"publish-{name}", mission_id)
+        if task:
+            if outcome.get("passed"):
+                manager.complete(
+                    task,
+                    result=f"published to {name} with first comment",
+                    evidence=outcome.get("evidence", []),
+                    reward=float(outcome.get("reward") or 1.0),
+                )
+                logger.info("[NEXUS] task publish-%s marked COMPLETED", name)
+            else:
+                reason = str(outcome.get("reason") or "not verified")
+                manager.mark_not_verified(task, reason)
+                logger.warning(
+                    "[NEXUS] task publish-%s stays OPEN: %s", name, reason,
+                )
+
+        # Per-platform strikes. A platform that fails three cycles in a row is
+        # not flaky, and continuing to spend real publishes on it is the loop
+        # this breaker exists to stop. A success clears the count, so ordinary
+        # intermittent failure is never punished.
+        if outcome.get("passed"):
+            breaker.record_success(f"platform:{name}")
+        else:
+            escalation = breaker.record_failure(
+                f"platform:{name}",
+                reason=str(outcome.get("reason") or "not verified"),
+            )
+            if escalation:
+                # Latched. Stop this cycle immediately rather than spending the
+                # remaining platforms on a run that is already decided.
+                logger.error(
+                    "HALTING cycle: %s tripped the circuit breaker. "
+                    "Remaining platforms are not attempted this cycle.",
+                    name,
+                )
+                record_cycle(outcomes)
+                return 2
+
+        if index < len(pending) - 1:
             logger.info("cooldown %ss before the next platform", short_cooldown)
             await asyncio.sleep(short_cooldown)
 
@@ -660,6 +1141,32 @@ async def run_cycle(control: Dict[str, Any]) -> int:
         "=== CYCLE done passed=%d/%d source=%s ===",
         passed, len(outcomes), result.get("source"),
     )
+    # Whole-cycle strike. Counted only when nothing worked, so a partially
+    # successful cycle does not accumulate strikes towards a stop.
+    if passed:
+        breaker.record_success("cycle")
+    else:
+        first_reason = next(
+            (str(o.get("reason") or "not verified") for o in outcomes
+             if not o.get("passed")),
+            "no platform published",
+        )
+        escalation = breaker.record_failure("cycle", reason=first_reason)
+        if escalation:
+            logger.error(
+                "HALT: %s", escalation.get("escalation", "circuit breaker open"),
+            )
+            return 2
+    still_open = [n for n in platforms
+                  if (manager._task_by_id(f"publish-{n}", mission_id) or {}).get("status")
+                  != "COMPLETED"]
+    if not still_open:
+        logger.info(
+            "[NEXUS] Today's platform tasks completed successfully. "
+            "Standby mode active."
+        )
+    else:
+        logger.info("[NEXUS] still open next cycle: %s", still_open)
     return 0 if passed else 1
 
 
@@ -671,6 +1178,10 @@ def main(argv=None) -> int:
         description="NEXUS v09 autonomous multi-platform posting loop",
     )
     ap.add_argument("--control", default=str(BASE / "nexus_control.json"))
+    ap.add_argument(
+        "--rearm", action="store_true",
+        help="Clear latched circuit-breaker strikes so the worker may run again",
+    )
     args = ap.parse_args(argv)
 
     logging.basicConfig(
@@ -678,14 +1189,50 @@ def main(argv=None) -> int:
         format="%(levelname)s %(name)s: %(message)s",
     )
 
+    # Handled before the config is even read: re-arming is about the breaker's
+    # persisted state, and it must work even when the config file is the thing
+    # that is broken.
+    if args.rearm:
+        return rearm_circuit_breaker()
+
     control = load_control(args.control)
     if not control:
         logger.error("Control config missing or unreadable: %s", args.control)
         return 1
 
     runtime = control.get("runtime", {}) or {}
+
+    # Master switch. Honoured here rather than only in the Control Panel so that
+    # "disable automation" is a property of the config file, not of whichever UI
+    # happened to be open. Defaults to enabled when the key is absent.
+    if not runtime.get("enabled", True):
+        logger.info(
+            "[NEXUS] runtime.enabled is false - automation is disabled. "
+            "No browser action taken."
+        )
+        return 0
+
     loop_flag = bool(runtime.get("loop", False))
     tick = float(runtime.get("tick_seconds", 60))
+    # Standby once the day's tasks are done. A continuous worker that keeps
+    # republishing on a timer is the exact "dumb procedural loop" failure this
+    # mode exists to stop.
+    standby = bool(runtime.get("standby_when_complete", True))
+
+    # Consecutive cycle failures tolerated before the run stops for good. This
+    # is the loop-level backstop: a platform-level breaker stops one platform,
+    # this stops the worker. Three consecutive whole-cycle failures means the
+    # condition is structural, and the old behaviour - log, sleep, repeat -
+    # meant that case never terminated.
+    max_cycle_failures = _clamp_cycle_failure_limit(
+        runtime.get("max_cycle_failures", 3)
+    )
+    consecutive_failures = 0
+
+    # Taken once, before any cycle runs, so the halt has something real to
+    # revert to. Recaptured on every success, so "last stable" means the most
+    # recent state that demonstrably worked rather than the state at boot.
+    stable_checkpoint = capture_stable_checkpoint()
 
     try:
         if not loop_flag:
@@ -695,15 +1242,220 @@ def main(argv=None) -> int:
         while True:
             try:
                 code = asyncio.run(run_cycle(control))
+            except CircuitOpen as exc:
+                # Latched. Re-running would be the loop this exists to prevent.
+                logger.error("CIRCUIT BREAKER OPEN — stopping the worker: %s", exc)
+                return 2
             except Exception as exc:
-                logger.error("Cycle crashed, continuing: %s", exc)
+                # One concise line, not a traceback: this fires every tick in the
+                # failure case, and a raw traceback here is what made the old
+                # loop unreadable exactly when it mattered most.
+                diagnostics.log_failure(
+                    logger, "Cycle crashed; counting it as a failed cycle",
+                    exc, context="cycle",
+                )
                 code = 1
-            if code != 0:
-                logger.warning("Cycle finished with failures; retrying after %ss", tick)
+            if code == 2:
+                logger.error(
+                    "CIRCUIT BREAKER OPEN — the worker will not run another "
+                    "cycle. Re-arm deliberately with: python main.py --rearm",
+                )
+                return 2
+            if code == 0 and standby:
+                # run_cycle returns 0 with every task COMPLETED. Keep the
+                # process alive for inspection but stop spending cycles.
+                logger.info(
+                    "[NEXUS] Today's platform tasks completed successfully. "
+                    "Standby mode active — no further cycles this session."
+                )
+                return 0
+            if code == 0:
+                consecutive_failures = 0
+                # The last known-good point moves forward with each success.
+                stable_checkpoint = capture_stable_checkpoint()
+            else:
+                consecutive_failures += 1
+                if consecutive_failures >= max_cycle_failures:
+                    _escalate_and_halt(control, consecutive_failures,
+                                       max_cycle_failures, stable_checkpoint)
+                    return 2
+                logger.warning(
+                    "Cycle failed (%d/%d before the run halts); retrying in %ss",
+                    consecutive_failures, max_cycle_failures, tick,
+                )
             time.sleep(tick)
     except KeyboardInterrupt:
         logger.info("Interrupted — stopping the loop")
         return 0
+
+
+def resolve_mission_id(runtime: Dict[str, Any]) -> str:
+    """One mission id per UTC day, unless an operator pinned one.
+
+    The mission id is the reset key for everything that must not leak across
+    days: the mission-state tracker, the task ledger, and the banner. A fixed id
+    meant a banner generated on day one was still "already done" on day seven,
+    so nothing was ever regenerated and no platform was ever re-attempted.
+
+    Explicitly configured ids are honoured verbatim, because an operator who
+    pinned one wants a named campaign, not a daily cycle.
+    """
+    configured = str(runtime.get("mission_id") or "").strip()
+    if configured:
+        return configured
+    return f"daily-social-cycle-{datetime.now(timezone.utc):%Y-%m-%d}"
+
+
+def _clamp_cycle_failure_limit(value: Any) -> int:
+    """Hold the halt threshold to 1..3 consecutive cycles.
+
+    The brief is three, and the persistent breaker already enforces three, so an
+    unvalidated config value must not be able to raise the loop-level limit past
+    it. A config that asked for 10 would otherwise reintroduce exactly the slow
+    retry loop the guard exists to remove. Lowering it is honoured; a missing or
+    nonsensical value falls back to three.
+    """
+    try:
+        limit = int(value)
+    except (TypeError, ValueError):
+        return 3
+    if limit < 1:
+        logger.warning(
+            "runtime.max_cycle_failures=%r is below 1; using 3", value,
+        )
+        return 3
+    if limit > 3:
+        logger.warning(
+            "runtime.max_cycle_failures=%d exceeds the hard ceiling of 3; "
+            "clamped to 3", limit,
+        )
+    return min(limit, 3)
+
+
+def _stable_config_files() -> List[Path]:
+    """The mutable state a run may rewrite, in the order it matters.
+
+    Only configuration is snapshotted. `results/tasks.json` and the mission
+    state are deliberately NOT reverted: a `COMPLETED` platform task is a
+    fact about a real post that already exists, and restoring the ledger would
+    make the next run publish the same thing twice. Rolling back the ledger is
+    the one "recovery" that causes the incident it is meant to prevent.
+    """
+    return [
+        BASE / "nexus_control.json",
+        BASE / "config" / "flows.json",
+        BASE / "config" / "strategy.json",
+        BASE / "config" / "persona.json",
+    ]
+
+
+def capture_stable_checkpoint() -> Dict[str, str]:
+    """Snapshot config before a failing streak can rewrite it.
+
+    Returns a map of path -> backup file. Failures are tolerated and reported
+    rather than raised: an unavailable backup must not stop the run, because the
+    run is what creates the situation the backup would be needed for.
+    """
+    backups: Dict[str, str] = {}
+    for path in _stable_config_files():
+        if not path.exists():
+            continue
+        backup = path.with_suffix(path.suffix + ".checkpoint")
+        try:
+            shutil.copy2(path, backup)
+            backups[str(path)] = str(backup)
+        except OSError as exc:
+            logger.warning("Could not checkpoint %s: %s", path.name, exc)
+    return backups
+
+
+def restore_stable_checkpoint(backups: Dict[str, str]) -> int:
+    """Put the snapshotted config back. Returns how many files were restored."""
+    restored = 0
+    for original, backup in (backups or {}).items():
+        src = Path(backup)
+        if not src.exists():
+            continue
+        try:
+            shutil.copy2(src, Path(original))
+            restored += 1
+            logger.warning("Reverted %s to its pre-run checkpoint",
+                           Path(original).name)
+        except OSError as exc:
+            logger.error("Could not revert %s: %s -- inspect it by hand",
+                         original, exc)
+    return restored
+
+
+def _escalate_and_halt(control: Dict[str, Any], failures: int, limit: int,
+                       backups: Optional[Dict[str, str]] = None) -> None:
+    """Record the hard stop and revert to the last stable checkpoint.
+
+    Deliberately verbose: this is the last thing the operator reads, so it names
+    the cause, the threshold, what was preserved, what was reverted, and how to
+    resume. A loop that stops without saying why looks identical to a crash.
+    """
+    runtime = control.get("runtime", {}) or {}
+    mission_id = resolve_mission_id(runtime)
+    reason = last_cycle_reason()
+
+    restored = restore_stable_checkpoint(backups or {})
+
+    # Persist the halt. Without this the guard only binds the current process:
+    # the operator restarts the worker, the in-memory counter is gone, and the
+    # exact loop that was just stopped begins again from zero. `force_trip`
+    # rather than `record_failure`, because the threshold was already reached by
+    # the loop's own tally -- one more strike here would leave it at 1/3.
+    CircuitBreaker(BREAKER_FILE).force_trip(
+        "worker",
+        reason=f"{failures} consecutive failed cycles (limit {limit}): {reason}",
+    )
+
+    logger.error(
+        "\n"
+        "==================== CIRCUIT BREAKER: HALT ====================\n"
+        "The worker is stopping after %d consecutive failed cycles "
+        "(limit %d).\n"
+        "Last reason: %s\n"
+        "Automatic retrying is disabled. Continuing would repeat the same\n"
+        "failure indefinitely, which is the behaviour this guard exists "
+        "to stop.\n"
+        "\n"
+        "Mission: %s\n"
+        "Config reverted to the pre-run checkpoint: %s\n"
+        "Open tasks in %s are NOT reverted -- a COMPLETED task is a real\n"
+        "published post, and undoing it would republish it. They stay open\n"
+        "and retryable.\n"
+        "Generated artifacts recorded in %s are preserved.\n"
+        "\n"
+        "The halt is persisted, so a restart will also stay stopped.\n"
+        "To resume after fixing the cause, re-arm explicitly:\n"
+        "    python main.py --rearm\n"
+        "==============================================================",
+        failures, limit, reason, mission_id,
+        f"{restored} file(s)" if restored else "no snapshot available",
+        TASKS_FILE, STATE_FILE,
+    )
+
+
+def rearm_circuit_breaker() -> int:
+    """Operator action: clear latched strikes so the worker may run again.
+
+    Deliberately a separate, explicit command. A breaker that re-armed itself
+    would be a breaker with a very slow retry loop, and the whole value of the
+    guard is that stopping requires a decision by someone.
+    """
+    breaker = CircuitBreaker(BREAKER_FILE)
+    status = breaker.status()
+    if not status["open"] and not status["strikes"]:
+        logger.info("No circuit breaker strikes recorded; nothing to re-arm")
+        return 0
+    breaker.close()
+    logger.warning(
+        "Circuit breaker re-armed. Strikes and the open flag are cleared, so "
+        "the worker will try again."
+    )
+    return 0
 
 
 if __name__ == "__main__":

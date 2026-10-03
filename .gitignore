@@ -21,3 +21,11 @@ reports/
 # this file, so ignoring it would silently turn every fallback into
 # text-only mode for anyone who clones the repo.
 !data/default_banner.png
+
+# Config backups. The Control Panel writes one .bak next to each file before
+# overwriting it, so a save always leaves a restorable previous version. They
+# are machine-local history, not source: a stale backup in a clone is a trap,
+# because it looks like the live config but nothing reads it.
+*.json.bak
+# Circuit-breaker stable checkpoints written by main.py before a run.
+*.checkpoint
