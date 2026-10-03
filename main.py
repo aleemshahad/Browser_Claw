@@ -32,10 +32,19 @@ from browser.cdp_engine import (
 from core import diagnostics
 from core.circuit_breaker import CircuitBreaker, CircuitOpen
 from core.mission_state import MissionState
+from core.policy import (
+    KillSwitch,
+    PolicyViolation,
+    policy_from_control,
+    summarise,
+)
 
 logger = logging.getLogger("nexus.main")
 
 BASE = Path(__file__).resolve().parent
+# The one control file the default path reads. Named here because an operator
+# being told "policy denied this" needs to be told exactly which file to edit.
+CONTROL_FILE = BASE / "nexus_control.json"
 RESULTS_FILE = BASE / "results" / "v09_cycle_results.json"
 # Shared task ledger. Matches core/control_loader.py's "task_state_file", so the
 # v09 cycle and the role-driven runtime read and write one set of task records.
@@ -49,6 +58,14 @@ STATE_FILE = BASE / "results" / "mission_state.json"
 # that has already failed three times.
 BREAKER_FILE = BASE / "results" / "circuit_breaker.json"
 ACTIVITY_FILE = BASE / "data" / "activity_history.json"
+# The operator's emergency stop. Deliberately NOT under results/: nothing in this
+# repo cleans that directory, so a stop signal stored there could be swept away by
+# housekeeping at exactly the moment it is needed. Deleting this one file is the
+# only thing that re-enables consequential actions.
+KILL_SWITCH_FILE = BASE / "KILL_SWITCH"
+# A human's approval for one specific step, recorded out of band so it survives a
+# config rewrite, a checkpoint restore, or a git checkout.
+APPROVALS_FILE = BASE / "results" / "approvals.json"
 STRATEGY_FILE = BASE / "config" / "strategy.json"
 FLOW_FILE = BASE / "config" / "flows.json"
 BANNER_FILE = BASE / "data" / "current_cycle_banner.png"
@@ -614,7 +631,8 @@ async def prepare_platform(engine: CDPEngine, platform: str) -> None:
 
 async def visit_platform(platform: str, caption: str, dry_run: bool,
                          comment: str = "", banner_path: str = "",
-                         social: Optional[Dict[str, Any]] = None
+                         social: Optional[Dict[str, Any]] = None,
+                         policy: Any = None
                          ) -> Dict[str, Any]:
     """Run the contract against the single reusable social tab.
 
@@ -622,8 +640,14 @@ async def visit_platform(platform: str, caption: str, dry_run: bool,
     `url_contains` would break after the first platform, because the tab is
     then still showing the PREVIOUS site; attaching by target id keeps the
     two-tab rule intact and lets `prepare_platform` navigate it across sites.
+
+    `policy` is the resolved action policy for the run. It is threaded in rather
+    than constructed here so that one policy object, and therefore one audit
+    trail and one spending allowance, covers every platform in a cycle instead of
+    being rebuilt per platform.
     """
     from agent.bandit_supervisor import BanditSupervisor
+    from core.policy import PolicyViolation
 
     engine = CDPEngine()
     attached = False
@@ -692,9 +716,34 @@ async def visit_platform(platform: str, caption: str, dry_run: bool,
             len(contract.steps),
             dry_run,
         )
-        supervisor = BanditSupervisor(engine, contract)
+        supervisor = BanditSupervisor(engine, contract, policy=policy)
         result = await supervisor.supervise()
         passed = bool(result["all_passed"])
+
+        if result.get("paused"):
+            # A paused contract is neither a success nor a page failure. It is a
+            # person being asked to look at something, so it is reported in those
+            # terms and carries the reason through to the ledger. Swallowing this
+            # into a generic "not verified" is what made an approval requirement
+            # indistinguishable from a broken selector.
+            logger.error(
+                "[%s] PAUSED_FOR_HUMAN at step %s (%s): %s",
+                platform,
+                result.get("halt_step"),
+                result.get("halt_action"),
+                result.get("halt_detail") or result.get("halt_reason"),
+            )
+            return {
+                "platform": platform,
+                "passed": False,
+                "paused": True,
+                "reason": "paused_for_human",
+                "detail": (f"{result.get('halt_reason')}: "
+                           f"{result.get('halt_detail')}"),
+                "reward": result.get("total_reward", 0.0),
+                "policy_audit": result.get("policy_audit", []),
+                "social": social,
+            }
 
         if passed and not dry_run:
             logger.info("[NEXUS Live] %s published successfully!", platform)
@@ -713,9 +762,19 @@ async def visit_platform(platform: str, caption: str, dry_run: bool,
         return {
             "platform": platform,
             "passed": passed,
+            "paused": False,
+            "reason": "" if passed else "not verified",
             "reward": result.get("total_reward", 0.0),
+            "policy_audit": result.get("policy_audit", []),
             "social": social,
         }
+    except PolicyViolation:
+        # Re-raised rather than reported as a platform failure. A policy denial
+        # is not this platform's problem to retry: it applies to every platform
+        # in the run, so letting the cycle continue would fail all of them
+        # identically, spend strikes on the circuit breaker, and bury the actual
+        # cause under N copies of the same message.
+        raise
     except Exception as exc:
         logger.exception("[%s] crashed: %s", platform, exc)
         return {"platform": platform, "passed": False, "reason": str(exc),
@@ -821,6 +880,22 @@ def _record_image_artifact(state, path: str, source: str = "") -> bool:
         return False
 
 
+def role_for_control(control: Dict[str, Any]) -> str:
+    """Return the operator-facing role label recorded on this run.
+
+    Prefers an explicit `policy.role`, because that is the field a policy
+    decision is actually made about, and falls back to the persona/strategy
+    identity used for task audit. Kept as a label only: it carries no authority
+    on its own. What a role may do is decided by workflow definitions, not by
+    the spelling of its name, so an unrecognised role cannot widen access.
+    """
+    explicit = ((control.get("policy") or {}).get("role") or "").strip()
+    if explicit:
+        return explicit
+    role, _ = load_role_identity()
+    return role
+
+
 def load_role_identity() -> tuple:
     """Read the agent's role and objective from the strategy/persona configs.
 
@@ -916,6 +991,19 @@ async def run_cycle(control: Dict[str, Any]) -> int:
         # code so the loop below can tell "this failed, try later" from "stop".
         logger.error("Circuit breaker refused to start a cycle: %s", exc)
         return 2
+    except PolicyViolation as exc:
+        # Policy, not breakage. Returning 2 stops the worker instead of letting
+        # it burn a strike every tick against a condition no amount of retrying
+        # can clear.
+        logger.error("POLICY HALT: %s", exc)
+        logger.error(
+            "No further action will be taken. To publish deliberately, set "
+            "policy.allow_live_actions and policy.allow_publish to true in "
+            "%s, then approve the step with:\n"
+            "    python main.py --approve POST --step <id> --approver <name>",
+            CONTROL_FILE,
+        )
+        return 2
 
 
 async def _run_cycle(control: Dict[str, Any], state=None, breaker=None) -> int:
@@ -943,6 +1031,30 @@ async def _run_cycle(control: Dict[str, Any], state=None, breaker=None) -> int:
     social = control.get("social_settings", {}) or {}
     dry_run = bool(social.get("dry_run", True))
     platforms = resolve_platforms(control)
+
+    # Resolved once per cycle, before a single browser call, so that a config
+    # error stops the run at the cheapest possible moment instead of after two
+    # tabs are open and a caption has been drafted. One object per cycle also
+    # means one audit trail and one spending allowance for every platform,
+    # rather than a fresh budget each time a platform is visited.
+    try:
+        policy = policy_from_control(
+            control,
+            kill_switch_path=KILL_SWITCH_FILE,
+            approvals_path=APPROVALS_FILE,
+        )
+    except ValueError as exc:
+        logger.error("STAGE 0: %s", exc)
+        return 1
+    policy.role = role_for_control(control)
+    logger.info("STAGE 0: policy %s", summarise(policy))
+    if policy.kill_switch is not None and policy.kill_switch.engaged:
+        logger.error(
+            "STAGE 0: KILL SWITCH is engaged (%s). No browser action will be "
+            "taken. Delete that file to resume.", KILL_SWITCH_FILE,
+        )
+        return 2
+
     runtime = control.get("runtime", {}) or {}
     cooldown = float(runtime.get("post_cooldown_seconds", 20))
     short_cooldown = float(runtime.get("platform_cooldown_seconds", 8))
@@ -1074,7 +1186,8 @@ async def _run_cycle(control: Dict[str, Any], state=None, breaker=None) -> int:
                 manager.fail(task, "no caption drafted")
             continue
         outcome = await visit_platform(name, caption, dry_run, comment, banner_path,
-                                       social=tabs.get("social"))
+                                       social=tabs.get("social"),
+                                       policy=policy)
         # Carry a replacement tab forward: a mid-cycle recovery opened a new
         # target, and the next platform must reuse that one rather than the
         # dead original.
@@ -1182,12 +1295,59 @@ def main(argv=None) -> int:
         "--rearm", action="store_true",
         help="Clear latched circuit-breaker strikes so the worker may run again",
     )
+    ap.add_argument(
+        "--approve", metavar="ACTION", default=None,
+        help=(
+            "Approve one consequential step (e.g. POST). Combine with "
+            "--step and --approver. Grants nothing beyond that single step."
+        ),
+    )
+    ap.add_argument(
+        "--revoke", metavar="ACTION", default=None,
+        help="Withdraw a recorded approval",
+    )
+    ap.add_argument(
+        "--step", type=int, default=None,
+        help="Contract step id that --approve/--revoke applies to",
+    )
+    ap.add_argument(
+        "--approver", default="operator",
+        help="Who is authorising the action; recorded in the approval",
+    )
+    ap.add_argument(
+        "--note", default="",
+        help="Free-text reason stored alongside an approval",
+    )
+    ap.add_argument(
+        "--kill-switch", action="store_true",
+        help=(
+            "Stop every consequential action immediately, including from a "
+            f"running loop. Creates {KILL_SWITCH_FILE.name}."
+        ),
+    )
+    ap.add_argument(
+        "--release-kill-switch", action="store_true",
+        help=f"Delete {KILL_SWITCH_FILE.name} so consequential actions may run again",
+    )
     args = ap.parse_args(argv)
 
     logging.basicConfig(
         level=logging.INFO,
         format="%(levelname)s %(name)s: %(message)s",
     )
+
+    # Operator controls are handled before the config is read. Each one is a
+    # statement about permission or safety, and none of them should depend on a
+    # config file being valid -- least of all the kill switch, which has to work
+    # when the configuration is exactly what is broken.
+    if args.kill_switch:
+        return engage_kill_switch(args.note)
+    if args.release_kill_switch:
+        return release_kill_switch()
+    if args.approve:
+        return approve_action(args.approve, args.step, args.approver, args.note)
+    if args.revoke:
+        return release_action(args.revoke, args.step)
 
     # Handled before the config is even read: re-arming is about the breaker's
     # persisted state, and it must work even when the config file is the thing
@@ -1455,6 +1615,62 @@ def rearm_circuit_breaker() -> int:
         "Circuit breaker re-armed. Strikes and the open flag are cleared, so "
         "the worker will try again."
     )
+    return 0
+
+
+def approve_action(action: str, step_id: Optional[int], approver: str,
+                   note: str = "") -> int:
+    """Operator action: authorise exactly one consequential step.
+
+    Separate from `--rearm` on purpose. Re-arming says "the thing that broke is
+    fixed"; approving says "I have looked at this specific publish and want it".
+    Collapsing them would let a fix for one failure silently authorise the next
+    publish.
+    """
+    policy = policy_from_control(
+        {}, kill_switch_path=KILL_SWITCH_FILE, approvals_path=APPROVALS_FILE)
+    key = policy.approve(action, step_id=step_id, approver=approver, note=note)
+    logger.warning(
+        "Approved %s by %s. This authorises that one step only; it does not "
+        "approve the next one, and it is recorded in %s.",
+        key, approver, APPROVALS_FILE,
+    )
+    return 0
+
+
+def release_action(action: str, step_id: Optional[int]) -> int:
+    """Operator action: withdraw a recorded approval."""
+    policy = policy_from_control(
+        {}, kill_switch_path=KILL_SWITCH_FILE, approvals_path=APPROVALS_FILE)
+    if policy.revoke(action, step_id):
+        return 0
+    logger.error("No approval recorded for %s (step %s); nothing to revoke.",
+                 action, step_id)
+    return 1
+
+
+def engage_kill_switch(note: str = "") -> int:
+    """Operator action: stop every consequential action, now.
+
+    File-backed on purpose, so it also stops a run started by somebody else and
+    survives a restart. This is the control to reach for when something is going
+    wrong that policy did not anticipate.
+    """
+    switch = KillSwitch(KILL_SWITCH_FILE)
+    switch.engage()
+    logger.error(
+        "Kill switch engaged. No consequential action will run, including from "
+        "an already-running loop. To resume: python main.py --release-kill-switch"
+    )
+    return 0
+
+
+def release_kill_switch() -> int:
+    switch = KillSwitch(KILL_SWITCH_FILE)
+    if not switch.release():
+        logger.info("No kill switch file present at %s; nothing to release.",
+                    KILL_SWITCH_FILE)
+        return 0
     return 0
 
 

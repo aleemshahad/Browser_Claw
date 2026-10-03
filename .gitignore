@@ -29,3 +29,8 @@ reports/
 *.json.bak
 # Circuit-breaker stable checkpoints written by main.py before a run.
 *.checkpoint
+
+# The operator's emergency stop. Must never be committed: a stop file that
+# travels with the repo would halt a fresh clone for no reason, and one that
+# someone else can delete from a branch is not a stop control.
+KILL_SWITCH

@@ -107,9 +107,35 @@ class ContextualBandit:
 class BanditSupervisor:
     """Supervisor that intercepts failed steps and invokes the bandit."""
 
-    def __init__(self, cdp: CDPEngine, contract: ActionContract):
+    def __init__(self, cdp: CDPEngine, contract: ActionContract,
+                 policy: Any = None):
         self.cdp = cdp
         self.contract = contract
+        # Policy is enforced here, at the only point every step passes through.
+        #
+        # When no policy is supplied the default `Policy()` is used, and that
+        # default has `dry_run=True`. That is deliberate and it is not
+        # leniency: with dry_run set, every action is permitted because none of
+        # them can reach a third party. The moment a caller runs live
+        # (`dry_run=False`) without passing a policy, consequential actions are
+        # denied. So the failure mode of forgetting this argument is "publishing
+        # stops", never "publishing happens unasked".
+        if policy is None:
+            from core.policy import Policy as _DefaultPolicy
+
+            policy = _DefaultPolicy()
+            logger.warning(
+                "BanditSupervisor built without an explicit policy; using the "
+                "default (dry_run=%s, live=%s). Consequential actions are "
+                "permitted only because this run cannot publish.",
+                policy.dry_run, policy.allow_live_actions,
+            )
+        self.policy = policy
+        # One audit list per run, attached to the policy so a decision taken by
+        # any caller lands in the same ordered record.
+        self.policy_audit: List[Dict[str, Any]] = []
+        if getattr(self.policy, "audit_sink", None) is None:
+            self.policy.audit_sink = self.policy_audit
         self.bandit = ContextualBandit(feature_dim=12, n_arms=len(ARMS))
         self.step_rewards: Dict[int, float] = {}
         self.recovery_history: List[BanditDecision] = []
@@ -121,6 +147,32 @@ class BanditSupervisor:
         # verifier from a page that genuinely is not in the expected state.
         self._last_verifier_error: Optional[str] = None
         self._last_error: Optional[BaseException] = None
+
+    def _gate(self, step: AtomicStep) -> Any:
+        """Ask policy about one step, record the answer, spend its budget.
+
+        Kept separate from `execute_step` so the gate cannot be skipped by a
+        caller that wants a step's behaviour but not its authorisation.
+        """
+        from core.policy import PolicyViolation
+
+        decision = self.policy.decide(
+            step.action, step_id=step.step_id,
+            detail=getattr(self.contract, "target_platform", "") or "",
+        )
+        platform = getattr(self.contract, "target_platform", "") or ""
+        self.policy.record(decision, platform=platform)
+        if decision.allowed:
+            self.policy.consume(decision)
+        elif decision.denied:
+            # A DENY is final. It is not a step failure, so it must not reach
+            # the retry loop or a recovery arm: those exist to retry a page, and
+            # a policy refusal is not a page that misbehaved.
+            raise PolicyViolation(
+                f"step {step.step_id} ({step.action}) denied by policy: "
+                f"{decision.reason} {decision.detail}"
+            )
+        return decision
 
     async def execute_step(self, step: AtomicStep, step_idx: int) -> Dict[str, Any]:
         """Execute a single atomic step with bandit-guided recovery.
@@ -889,12 +941,45 @@ class BanditSupervisor:
         """Run full contract supervision with bandit recovery.
 
         Returns a summary dict with pass/fail status and rewards.
+
+        Two outcomes stop the contract before its steps run:
+
+          * a step needs approval -> `PAUSED_FOR_HUMAN`. Not a failure and not a
+            retry. The contract halts, already-completed steps stay recorded, and
+            the run ends so a person can look at what is about to be published.
+            Resuming is a separate, deliberate action.
+          * a step is denied -> `PolicyViolation`, raised rather than returned.
+            A refusal that is merely recorded is a refusal that can be ignored.
         """
         results = []
         # Never inherit a selector or a post URL from a different page.
         self._composer_selector = ""
         self._last_post_url = ""
         for step_idx, step in enumerate(self.contract.steps):
+            decision = self._gate(step)
+            if decision.needs_approval:
+                logger.error(
+                    "Contract %s PAUSED at step %d (%s): this action requires "
+                    "human approval. Nothing further in this contract will run.",
+                    self.contract.contract_id, step.step_id, step.action,
+                )
+                return {
+                    "contract_id": self.contract.contract_id,
+                    "all_passed": False,
+                    "paused": True,
+                    "status": "PAUSED_FOR_HUMAN",
+                    "halt_reason": decision.reason,
+                    "halt_detail": decision.detail,
+                    "halt_step": step.step_id,
+                    "halt_action": step.action,
+                    "total_reward": sum(r.get("reward", 0) for r in results),
+                    "steps_executed": len(results),
+                    "steps_passed": sum(1 for r in results
+                                        if r["status"] == "PASSED"),
+                    "recovery_history": len(self.recovery_history),
+                    "policy_audit": list(self.policy_audit),
+                    "results": results,
+                }
             result = await self.execute_step(step, step_idx)
             results.append(result)
             if result["status"] == "FAILED":
@@ -906,9 +991,12 @@ class BanditSupervisor:
         return {
             "contract_id": self.contract.contract_id,
             "all_passed": all_passed,
+            "paused": False,
+            "status": "COMPLETED" if all_passed else "FAILED",
             "total_reward": total_reward,
             "steps_executed": len(results),
             "steps_passed": sum(1 for r in results if r["status"] == "PASSED"),
             "recovery_history": len(self.recovery_history),
+            "policy_audit": list(self.policy_audit),
             "results": results,
         }

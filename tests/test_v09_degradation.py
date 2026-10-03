@@ -658,9 +658,21 @@ def test_control_file_has_no_dead_sections():
         .read_text(encoding="utf-8")
     )
     real = {k: v for k, v in cfg.items() if not k.startswith("_")}
-    assert set(real) == {"social_settings", "browser", "runtime"}, (
-        f"unexpected top-level sections: {sorted(set(real) - {'social_settings', 'browser', 'runtime'})}"
+    # `policy` joined this list when core/policy.py was wired into
+    # BanditSupervisor. It is read on the live path, unlike the orphans below.
+    assert set(real) == {"social_settings", "browser", "runtime", "policy"}, (
+        f"unexpected top-level sections: {sorted(set(real) - {'social_settings', 'browser', 'runtime', 'policy'})}"
     )
     # These were read only by the unwired autopilot path.
     for orphan in ("active_modules", "mission", "fail_safe", "discord"):
         assert orphan not in real, f"{orphan} is dead config in the v09 path"
+
+    # A section being allowed is not the same as being read. Pin that `policy` is
+    # genuinely consumed by the live path, so this allowlist cannot rot into
+    # permitting a section nothing looks at.
+    from core.policy import policy_from_control
+
+    policy = policy_from_control(cfg)
+    assert policy.role == cfg["policy"]["role"]
+    assert policy.max_consequential_per_run == cfg["policy"]["max_consequential_per_run"]
+    assert list(policy.require_approval_for) == cfg["policy"]["require_approval_for"]

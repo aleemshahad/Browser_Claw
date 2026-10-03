@@ -21,5 +21,16 @@
     "tick_seconds": 60,
     "post_cooldown_seconds": 15,
     "platform_cooldown_seconds": 5
+  },
+
+  "policy": {
+    "_comment": "Read by core/policy.py and enforced in agent/bandit_supervisor.py immediately before every contract step. Publishing is OFF here by default: an approval requirement that ships enabled is not an approval requirement. Turn both switches on deliberately, then approve the individual publish you want.",
+    "_how_to_publish": "Set allow_live_actions and allow_publish to true, then: python main.py --approve POST --step <id> --approver <your name>. Approvals are per-step, so the next cycle asks again.",
+    "_if_something_goes_wrong": "python main.py --kill-switch  (stops every consequential action, even from a running loop; delete KILL_SWITCH or run --release-kill-switch to resume)",
+    "allow_live_actions": false,
+    "allow_publish": false,
+    "require_approval_for": ["CONSEQUENTIAL"],
+    "max_consequential_per_run": 3,
+    "role": "social_media_manager"
   }
 }
