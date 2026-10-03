@@ -11,10 +11,16 @@ import asyncio
 import json
 import logging
 import random
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from browser.cdp_engine import CDPEngine
-from core.sentinel import encode_context_state, ModalSentinel
+from core import diagnostics
+from core.sentinel import (
+    composer_is_mounting,
+    dismissal_protected,
+    encode_context_state,
+    ModalSentinel,
+)
 from schema.contracts import ActionContract, AtomicStep, RecoveryArm, BanditDecision
 
 logger = logging.getLogger("nexus.bandit")
@@ -26,6 +32,14 @@ ARMS = RecoveryArm.all()
 REWARD_POSITIVE = 1.0
 REWARD_NEGATIVE = -1.0
 REWARD_MODAL_DISMISS = 0.5
+
+# Hard ceiling on attempts for one atomic step, independent of what any contract
+# asks for. Three attempts is the whole budget: one original try plus two
+# recoveries. Past that the same click has told us everything it can tell us, and
+# the fourth attempt is where "retry" turns into the blind loop.
+HARD_MAX_RETRIES = 2
+# Total tries including the Doctor rescue that follows the last retry.
+HARD_MAX_ATTEMPTS = HARD_MAX_RETRIES + 2
 
 
 class ContextualBandit:
@@ -48,16 +62,27 @@ class ContextualBandit:
             return state_vector[: self.feature_dim]
         return state_vector + [0.0] * (self.feature_dim - len(state_vector))
 
-    def choose_arm(self, state_vector: List[float]) -> int:
-        """Select an arm using epsilon-greedy policy."""
+    def choose_arm(self, state_vector: List[float],
+                   excluded: Optional[List[int]] = None) -> int:
+        """Select an arm using epsilon-greedy policy.
+
+        `excluded` masks arms that are known to be actively harmful right now,
+        so both the exploration roll and the greedy argmax skip them. The bandit
+        then spends the step on WAIT (the composer is merely still assembling)
+        instead of on ESC_MODAL, which would cancel the recovery in flight.
+        """
+        banned = set(excluded or ())
+        candidates = [a for a in range(self.n_arms) if a not in banned]
+        if not candidates:
+            return 0
         epsilon = 0.15
         if random.random() < epsilon:
-            return random.randint(0, self.n_arms - 1)
+            return random.choice(candidates)
 
         sv = self._pad_state(state_vector)
-        best_arm = 0
+        best_arm = candidates[0]
         best_value = float("-inf")
-        for a in range(self.n_arms):
+        for a in candidates:
             value = sum(w * s for w, s in zip(self.weights[a], sv))
             if value > best_value:
                 best_value = value
@@ -91,6 +116,11 @@ class BanditSupervisor:
         self._failed_steps: List[int] = []
         self._composer_selector: str = ""
         self._last_post_url: str = ""
+        # Why the most recent verification could not be evaluated, kept apart
+        # from the result so the failure reason can distinguish a broken
+        # verifier from a page that genuinely is not in the expected state.
+        self._last_verifier_error: Optional[str] = None
+        self._last_error: Optional[BaseException] = None
 
     async def execute_step(self, step: AtomicStep, step_idx: int) -> Dict[str, Any]:
         """Execute a single atomic step with bandit-guided recovery.
@@ -101,14 +131,49 @@ class BanditSupervisor:
         step_id = step.step_id
         action = step.action
         locators = step.locators
-        payload = step.payload or {}
+        payload = dict(step.payload or {})
         assertion = step.assertion
         timeout = step.timeout_sec
-        max_retries = step.max_retries
+        # A HARD ceiling, not a preference. The contract's max_retries is a
+        # suggestion the compiler is free to set; this is the number the
+        # architecture guarantees. A contract asking for more gets clamped, so
+        # no flow can quietly reintroduce an unbounded trial loop.
+        max_retries = HARD_MAX_RETRIES
+
+        # A WAIT_UNTIL carries its target in a dedicated schema field rather
+        # than the payload, so fold it in once here instead of threading a
+        # fifth argument through every `_try_execute` branch.
+        if action == "WAIT_UNTIL" and step.condition:
+            payload["condition"] = step.condition
+
+        # A state wait is not retried. If `POST_MOUNTED` did not become true
+        # within its deadline, the page is in some other state, and waiting for
+        # the same thing again for another 45s reports nothing new — it just
+        # converts one clear diagnosis into three late ones. For a banner that
+        # is the difference between a 3-minute cycle and a 9-minute one.
+        if action == "WAIT_UNTIL":
+            max_retries = 0
+
+        # Cleared per step, never per run: a verifier that blew up on step 2
+        # must not label step 3's perfectly ordinary page failure.
+        self._last_verifier_error = None
+        self._last_error = None
 
         for attempt in range(max_retries + 1):
             result = await self._try_execute(action, locators, payload, timeout)
-            passed = await self._check_assertion(result, assertion) if assertion else True
+            if assertion:
+                passed = await self._check_assertion(result, assertion)
+            else:
+                # No assertion declared does NOT mean "assume success". Every
+                # branch of `_try_execute` reports an honest `success`, and a
+                # bare `else True` here made every step pass unconditionally --
+                # which silently disabled the entire verification layer, the
+                # retries that depend on it, and the honest COMPLETED/FAILED
+                # states that the whole verification contract rests on. A
+                # `WAIT_UNTIL POST_MOUNTED` that timed out was reported as
+                # PASSED, which is precisely the "dismissed dialog looks like a
+                # published post" case this architecture exists to prevent.
+                passed = bool(result.get("success", False))
 
             if passed:
                 reward = REWARD_POSITIVE
@@ -132,7 +197,15 @@ class BanditSupervisor:
             if attempt < max_retries:
                 # Encode state and choose recovery arm
                 state_vector = await encode_context_state(self.cdp, step_idx)
-                arm_idx = self.bandit.choose_arm(state_vector)
+                # Never hand the bandit ESC_MODAL while the page is mid-transition:
+                # at that moment a real composer or a confirming post genuinely
+                # looks like a modal, and dismissing it destroys the very thing
+                # this step is waiting for.
+                excluded = (
+                    [ARMS.index("ESC_MODAL")]
+                    if dismissal_protected() else []
+                )
+                arm_idx = self.bandit.choose_arm(state_vector, excluded=excluded)
                 arm_name = self.bandit.get_arm_name(arm_idx)
 
                 # Execute recovery arm
@@ -153,8 +226,17 @@ class BanditSupervisor:
                 self.recovery_history.append(decision)
                 logger.info("Recovery: arm=%s, reward=%.1f", arm_name, reward)
             else:
-                logger.error("Step %d exhausted all retries (%d)", step_id, max_retries)
-                rescued = await self._doctor_rescue(action)
+                # Out of attempts. The reason recorded here is the only
+                # evidence a later cycle or a human gets about why this step
+                # failed, so it is built explicitly instead of being a generic
+                # string. A broken verifier is named as such, because "the
+                # element was not there" would be a lie about the page.
+                reason = self._failure_reason(result, assertion, action)
+                logger.error(
+                    "Step %d (%s) exhausted all %d attempts -- %s",
+                    step_id, action, max_retries + 1, reason,
+                )
+                rescued = await self._doctor_rescue(action, reason)
                 if rescued:
                     retry = await self._try_execute(action, locators, payload, timeout)
                     passed_after_rescue = (
@@ -175,9 +257,13 @@ class BanditSupervisor:
                 return {
                     "step_id": step_id,
                     "status": "FAILED",
+                    "action": action,
                     "attempts": max_retries + 1,
                     "reward": REWARD_NEGATIVE,
-                    "reason": f"Exhausted {max_retries + 1} attempts",
+                    "reason": reason,
+                    "detail": diagnostics.describe_error(
+                        self._last_error, context=f"step {step_id} {action}",
+                    ) if self._last_error else {},
                 }
 
         # Should not reach here
@@ -366,7 +452,13 @@ class BanditSupervisor:
                 "state_vector": state_vector,
             }
 
+        elif action == "WAIT_UNTIL":
+            return await self._wait_until(payload, timeout)
+
         elif action == "WAIT":
+            # Retained for the bandit's own recovery arm, not for user flows.
+            # A flow that wants to wait for something declares WAIT_UNTIL and a
+            # condition; sleeping a fixed span is never a proof of anything.
             secs = payload.get("seconds", 1.0)
             import asyncio
             await asyncio.sleep(secs)
@@ -381,6 +473,107 @@ class BanditSupervisor:
             return {"action": action, "success": True, "state_vector": state_vector}
 
         return {"action": action, "success": False, "state_vector": state_vector}
+
+    async def _wait_until(self, payload: Dict[str, Any],
+                          timeout: float) -> Dict[str, Any]:
+        """Block on a named state condition, then diagnose if it never comes.
+
+        This is the step type that makes the pipeline state-driven. It succeeds
+        the instant the declared state is observed true, and its cost is
+        whatever the page actually took, not a number someone guessed.
+
+        On timeout the response is the part that matters. A bare "failed" is
+        indistinguishable across a login wall, a validation error, a paywall, and
+        a platform redesign — and those need four different fixes. So the timeout
+        path captures an x-ray, asks Gemini to read the screen, and reports what
+        it actually saw.
+        """
+        from core.conditions import get_condition
+        from core.sentinel import clear_composer_mounting, note_post_submitting
+
+        condition = str(payload.get("condition") or "").strip().upper()
+        args = payload.get("args") if isinstance(payload.get("args"), dict) else {}
+        cond = get_condition(condition)
+        if cond is None:
+            # A bad condition name is a config error. Say so plainly instead of
+            # spending the budget discovering the same thing 120 times.
+            return {
+                "action": "WAIT_UNTIL",
+                "success": False,
+                "error": f"Unknown condition {condition!r}",
+                "state_vector": await encode_context_state(self.cdp, 0),
+            }
+
+        # A wait on the composer disappearing must not let the Sentinel dismiss
+        # the very dialog whose disappearance it is waiting for.
+        if cond.transient:
+            note_post_submitting(max(5.0, float(timeout) + 5.0))
+        else:
+            clear_composer_mounting()
+
+        logger.info("WAIT_UNTIL %s (deadline %.1fs)", condition, timeout)
+        result = await self.cdp.wait_until(
+            condition, timeout_sec=timeout, args=args,
+        )
+
+        if result.get("satisfied"):
+            return {
+                "action": "WAIT_UNTIL",
+                "success": True,
+                "condition": condition,
+                "elapsed_ms": result.get("elapsed_ms"),
+                "polls": result.get("polls"),
+                "state_vector": await encode_context_state(self.cdp, 0),
+            }
+
+        if cond.transient:
+            clear_composer_mounting()
+
+        diagnosis = await self._diagnose_timeout(condition, timeout)
+        logger.error(
+            "WAIT_UNTIL %s timed out after %.1fs (%d polls): %s",
+            condition, timeout, int(result.get("polls") or 0),
+            diagnosis.get("summary", "no diagnosis available"),
+        )
+        return {
+            "action": "WAIT_UNTIL",
+            "success": False,
+            "condition": condition,
+            "timed_out": True,
+            "elapsed_ms": result.get("elapsed_ms"),
+            "polls": result.get("polls"),
+            "diagnosis": diagnosis,
+            "state_vector": await encode_context_state(self.cdp, 0),
+        }
+
+    async def _diagnose_timeout(self, condition: str, timeout: float
+                                ) -> Dict[str, Any]:
+        """Take an x-ray and ask Gemini what is actually on screen."""
+        from core.doctor import consult, take_xray
+
+        out: Dict[str, Any] = {"summary": "", "xray": "", "gemini": {}}
+        try:
+            xray = await take_xray(self.cdp)
+        except Exception as exc:
+            logger.warning("X-ray capture failed: %s", exc)
+            xray = None
+        if xray:
+            out["xray"] = xray
+            logger.info("X-ray saved to %s", xray)
+
+        try:
+            remedy = await consult(self.cdp, xray or "", f"WAIT_UNTIL {condition}")
+        except Exception as exc:
+            logger.warning("Doctor consultation failed: %s", exc)
+            remedy = {}
+        if remedy:
+            out["gemini"] = remedy
+            out["summary"] = f"Gemini suggests {remedy.get('action')} {remedy.get('target_text')!r}"
+        elif not xray:
+            out["summary"] = "page did not answer; no x-ray could be taken"
+        else:
+            out["summary"] = "x-ray captured but Gemini gave no actionable reading"
+        return out
 
     async def _ensure_composer(self, timeout: float, clear: bool = False,
                               platform: str = "facebook") -> bool:
@@ -437,7 +630,13 @@ class BanditSupervisor:
         from pathlib import Path
         from agent.platform_specs import get_spec
 
-        file_input = "input[type='file'][accept*='image' i], input[type='file']"
+        # Each platform hides a different image input, so prefer the spec's
+        # selector and keep the generic attribute match as a fallback.
+        file_input = "input[type='file']"
+        spec = get_spec(platform) or {}
+        file_input = (
+            (spec.get("media") or {}).get("file_input") or file_input
+        )
         if not path or not Path(path).is_file():
             logger.error("[%s] banner file or image input selector is unavailable", platform)
             return False
@@ -523,8 +722,14 @@ class BanditSupervisor:
         logger.error("[%s] submitted comment did not appear in the post", platform)
         return False
 
-    async def _doctor_rescue(self, action: str) -> bool:
-        """Escalate semantic intent failures to the screenshot-guided Doctor."""
+    async def _doctor_rescue(self, action: str, reason: str = "") -> bool:
+        """Escalate semantic intent failures to the screenshot-guided Doctor.
+
+        `reason` is the concise failure summary. It goes into the prompt so the
+        model knows what has already been tried and failed, instead of being
+        handed a screenshot and re-proposing the click that just failed three
+        times.
+        """
         if action not in {"ENSURE_COMPOSER", "POST", "POST_COMMENT"}:
             return False
         from core import doctor
@@ -532,7 +737,7 @@ class BanditSupervisor:
         image_path = await doctor.take_xray(self.cdp)
         if not image_path:
             return False
-        remedy = await doctor.consult(self.cdp, image_path, action)
+        remedy = await doctor.consult(self.cdp, image_path, action, reason=reason)
         if not remedy:
             return False
         recovered = await doctor.apply_remedy(self.cdp, remedy)
@@ -540,6 +745,25 @@ class BanditSupervisor:
             state = await encode_context_state(self.cdp, 0)
             self.bandit.update(0, state, REWARD_MODAL_DISMISS)
         return recovered
+
+    def _failure_reason(self, result: Dict, assertion: str, action: str) -> str:
+        """Say why the step failed, distinguishing a page failure from a broken check.
+
+        `VerifierError` means the assertion could not be evaluated at all. That
+        is not the page's fault, and reporting it as "not found" sends recovery
+        off to dismiss modals and scroll on a page that may have been perfect.
+        """
+        if self._last_verifier_error:
+            return (
+                f"verifier could not evaluate {assertion or 'the assertion'} for "
+                f"{action}: {self._last_verifier_error}"
+            )
+        detail = ""
+        if isinstance(result, dict):
+            raw = result.get("error") or result.get("reason") or ""
+            if raw:
+                detail = diagnostics.capped(str(raw))
+        return detail or f"{action} did not satisfy {assertion or 'its assertion'}"
 
     async def _check_assertion(self, result: Dict, assertion: str) -> bool:
         """Verify the step's assertion condition."""
@@ -579,7 +803,19 @@ class BanditSupervisor:
                 return bool(result.get("delta", 0) > 0)
             elif assertion == "VERIFIED":
                 return bool(result.get("success", False))
-        except Exception:
+        except Exception as exc:
+            # A check that could not run is not the same as a check that
+            # returned false. Recording it means the step's failure reason can
+            # say so, instead of charging a CDP timeout to the page and sending
+            # recovery to fight a page that was already correct.
+            self._last_error = exc
+            self._last_verifier_error = diagnostics.as_verifier_error(
+                exc, context=f"verifying {assertion}",
+            )
+            logger.warning(
+                "Verifier for %s could not run: %s", assertion,
+                self._last_verifier_error,
+            )
             return False
         return result.get("success", False)
 

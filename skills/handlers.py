@@ -25,7 +25,14 @@ _EXT_REPOS = [
 ]
 for _repo in _EXT_REPOS:
     if _repo not in sys.path:
-        sys.path.insert(0, _repo)
+        # Appended, never prepended. Both external repos ship their own main.py,
+        # and inserting them at position 0 made `import main` resolve to
+        # E:\Social_media_Automation\main.py for the rest of the process instead
+        # of this project's entrypoint. The modules actually imported from here
+        # (post_facebook, text_generator, image_generator) have names that do
+        # not collide with anything in this repo, so appending still resolves
+        # them while the project keeps precedence for everything else.
+        sys.path.append(_repo)
 
 def _find_ext(name: str) -> bool:
     """Check if an external module exists without importing it."""
@@ -362,6 +369,15 @@ def facebook_healing_ladder(driver) -> Optional[str]:
     Step C: Visual fallback (coordinates / contenteditable search)
     On success: saves working selector to config/ui_anchors_cache.json.
     """
+    # Imported here, not at module scope, to match the lazy-import style used
+    # throughout this file: the Selenium dependency is only needed on the legacy
+    # role/skill path, and importing it eagerly would make every importer of
+    # skills.handlers require a browser stack. Without this the three helpers
+    # below raise NameError on the first ladder step.
+    from selenium.webdriver.common.by import By
+    from selenium.webdriver.support import expected_conditions as EC
+    from selenium.webdriver.support.ui import WebDriverWait
+
     cache_path = Path("config/ui_anchors_cache.json")
     cached_selectors = []
     if cache_path.exists():

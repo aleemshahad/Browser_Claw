@@ -1,6 +1,8 @@
 """Persistent task queue for autonomous missions."""
 
 import json
+import os
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,6 +25,35 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _atomic_write(path: Path, data: Any) -> None:
+    """Write JSON via a temp file and rename.
+
+    The ledger is the one file that records which real posts already exist. A
+    plain `write_text` truncates first, so a crash or a full disk mid-write left
+    a truncated ledger that no longer listed the completed publishes -- and the
+    next run republished them. Losing that memory is worse than any crash.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(data, indent=2, ensure_ascii=False, default=str)
+    try:
+        fd, tmp = tempfile.mkstemp(suffix=".tmp", prefix=f".{path.name}.",
+                                   dir=str(path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, str(path))
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+    except OSError:
+        path.write_text(payload, encoding="utf-8")
+
+
 class TaskManager:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -35,14 +66,21 @@ class TaskManager:
         return json.loads(self.path.read_text(encoding="utf-8-sig"))
 
     def save(self) -> None:
-        self.path.write_text(json.dumps(self.tasks, indent=2), encoding="utf-8")
+        _atomic_write(self.path, self.tasks)
 
     def ensure_tasks(self, tasks: List[Dict[str, Any]], role: str,
                      mission_id: str = "default-mission") -> None:
-        existing = {(t["title"], t.get("objective", "")) for t in self.tasks
+        # Scoped to the mission, not just the title. Keying on (title,
+        # objective) alone meant a task that completed today blocked the same
+        # task tomorrow forever: the ledger never expired, so after one
+        # successful cycle every platform reported "already COMPLETED" and the
+        # worker sat in standby permanently. One mission is one day's work.
+        existing = {(t.get("mission_id", ""), t["title"], t.get("objective", ""))
+                    for t in self.tasks
                     if t.get("status") not in (CANCELLED,)}
         for item in tasks:
-            key = (item["title"], item.get("objective", ""))
+            key = (item.get("mission_id", mission_id), item["title"],
+                   item.get("objective", ""))
             if key in existing:
                 continue
             self.tasks.append({
@@ -86,8 +124,23 @@ class TaskManager:
         self.save()
         return task
 
-    def _task_by_id(self, task_id: str) -> Dict[str, Any] | None:
-        return next((task for task in self.tasks if task["id"] == task_id), None)
+    def _task_by_id(self, task_id: str,
+                    mission_id: Optional[str] = None) -> Dict[str, Any] | None:
+        """Find a task, preferring the current mission's copy.
+
+        Platform task ids repeat across days (`publish-facebook` is reused), so
+        a bare id lookup would keep returning yesterday's COMPLETED task and
+        report the platform as already published. Scoping the lookup to the
+        mission is what makes the rollover real.
+        """
+        matches = [task for task in self.tasks if task["id"] == task_id]
+        if not matches:
+            return None
+        if mission_id:
+            for task in matches:
+                if task.get("mission_id") == mission_id:
+                    return task
+        return matches[-1]
 
     def complete(self, task: Dict[str, Any], result: str, evidence: List[str], reward: float) -> None:
         task.update(status=COMPLETED, completed_at=_now(), result=result,
@@ -143,5 +196,7 @@ class TaskManager:
         return self.tasks[-1]
 
     def summary(self) -> Dict[str, int]:
+        statuses = (PENDING, READY, RUNNING, BLOCKED, COMPLETED, FAILED,
+                    RETRYING, SKIPPED, SIMULATED, NOT_VERIFIED, CANCELLED)
         return {status: sum(t["status"] == status for t in self.tasks)
-                for status in (PENDING, READY, RUNNING, BLOCKED, COMPLETED, FAILED, RETRYING, SKIPPED, SIMULATED, NOT_VERIFIED, CANCELLED)}
+                for status in statuses}

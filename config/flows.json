@@ -1,14 +1,46 @@
 {
+  "daily_prep": {
+    "intent": "generate_daily_assets_once",
+    "steps": [
+      { "action": "INJECT_PROMPT", "source": "strategy_persona" },
+      { "action": "WAIT_UNTIL", "condition": "BANNER_RENDERED", "timeout_sec": 30 },
+      { "action": "CAPTURE_MEDIA", "save_as": "data/today_banner.png" }
+    ]
+  },
   "facebook": {
     "url": "https://www.facebook.com/",
-    "flow": ["DRAFT_CONTENT", "ENSURE_COMPOSER", "TYPE_CAPTION", "PUBLISH_POST", "FIRST_COMMENT"]
+    "steps": [
+      { "action": "OPEN_COMPOSER" },
+      { "action": "WAIT_UNTIL", "condition": "COMPOSER_READY" },
+      { "action": "ATTACH_MEDIA", "file": "data/today_banner.png" },
+      { "action": "TYPE_CAPTION", "source": "gemini_caption" },
+      { "action": "SUBMIT_POST" },
+      { "action": "WAIT_UNTIL", "condition": "POST_MOUNTED" },
+      { "action": "POST_FIRST_COMMENT", "source": "gemini_comment" }
+    ]
   },
   "x": {
     "url": "https://x.com/home",
-    "flow": ["DRAFT_CONTENT", "ENSURE_COMPOSER", "TYPE_CAPTION", "PUBLISH_POST", "FIRST_COMMENT"]
+    "steps": [
+      { "action": "OPEN_COMPOSER" },
+      { "action": "WAIT_UNTIL", "condition": "COMPOSER_READY" },
+      { "action": "ATTACH_MEDIA", "file": "data/today_banner.png" },
+      { "action": "TYPE_CAPTION", "source": "gemini_caption" },
+      { "action": "SUBMIT_POST" },
+      { "action": "WAIT_UNTIL", "condition": "POST_MOUNTED" },
+      { "action": "POST_FIRST_COMMENT", "source": "gemini_comment" }
+    ]
   },
   "linkedin": {
     "url": "https://www.linkedin.com/feed/",
-    "flow": ["DRAFT_CONTENT", "ENSURE_COMPOSER", "TYPE_CAPTION", "PUBLISH_POST", "FIRST_COMMENT"]
+    "steps": [
+      { "action": "OPEN_COMPOSER" },
+      { "action": "WAIT_UNTIL", "condition": "COMPOSER_READY" },
+      { "action": "ATTACH_MEDIA", "file": "data/today_banner.png" },
+      { "action": "TYPE_CAPTION", "source": "gemini_caption" },
+      { "action": "SUBMIT_POST" },
+      { "action": "WAIT_UNTIL", "condition": "POST_MOUNTED" },
+      { "action": "POST_FIRST_COMMENT", "source": "gemini_comment" }
+    ]
   }
 }

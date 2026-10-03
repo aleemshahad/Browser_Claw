@@ -14,21 +14,85 @@ NEXUS is a scratch-built browser-automation research project. It learns recovery
 # Primary UX — edit nexus_control.json toggles, then:
 python main.py
 
+# Or start the Control Panel (no arguments, no dependencies) and edit in a browser:
+python run_panel.py
+
 # Single-pass v09 cycle (set "runtime.loop": false in nexus_control.json)
 python main.py
 
 # Compile without executing browser missions
-python -m compileall -q main.py agent skills workers browser mission core autopilot
+python -m compileall -q main.py agent skills workers browser mission core autopilot panel run_panel.py
 
 # Switch TinyBrain mode manually
 python -c "from core.state_manager import SystemStateManager; SystemStateManager().set_mode('DESKTOP_OPS')"
 ```
 
+## Control Panel
+
+`python run_panel.py` serves a settings UI at `http://127.0.0.1:8770/`. It is a
+settings form over the real config files — not a separate control plane, and not
+a simulator. Every value it shows is read from disk at request time, and every
+save goes back to the same file the runtime already reads.
+
+- **No new dependencies.** `http.server.ThreadingHTTPServer` plus one static HTML
+  file. Nothing was added to `requirements.txt`; a 4 GB machine can run it.
+- **Writes the real files.** `nexus_control.json`, `config/persona.json`, and
+  `config/default_config.json`, each written atomically with a `.bak` sibling.
+  A save is visible to the next `python main.py` with no reload step.
+- **Declared consumers.** Every field in the UI carries the module that reads it
+  and a status: `LIVE` (read by v09), `LEGACY` (read only by the Selenium
+  autopilot path), or `STORED` (kept for the operator, read by nothing). The API
+  rejects any key `agent/role_manager.py` does not read, so the panel cannot
+  accumulate settings that silently do nothing.
+- **All-or-nothing saves.** Values are validated before any file is written, so a
+  bad port in a batch leaves every file byte-identical.
+- **No BOM.** Three of the five readers parse these files as plain `utf-8`, so
+  writes never emit a BOM.
+- **Localhost only.** Binds `127.0.0.1` and rejects foreign `Host`/`Origin`
+  headers, which is what actually stops a DNS-rebinding page from rewriting the
+  config of the machine it is running on.
+
+### Files
+
+- `panel/config_store.py` — field schema, validation, atomic writes, role/skill
+  persistence, live runtime probe.
+- `panel/server.py` — the HTTP routes.
+- `panel/static/index.html` — the whole UI, self-contained, no CDN.
+- `run_panel.py` — launcher.
+
+### Routes
+
+| Route | Purpose |
+| --- | --- |
+| `GET /` | the UI |
+| `GET /api/state` | field schema, current values, roles, skills |
+| `GET /api/runtime` | real CDP probe, task ledger, banner paths |
+| `GET /api/role-skills?role_key=…` | what `RoleManager` would return |
+| `GET /api/file?name=…` | read a config file back to prove a save landed |
+| `POST /api/config` | save config values |
+| `POST /api/role` | create or edit a role, or set `default_role` |
+| `POST /api/role-skills` | write `roles.<key>.available_skills` |
+| `POST /api/shutdown` | stop the server |
+
+### What the panel does not do
+
+- It does not launch, stop, or restart Chrome. Browser state stays under the CDP
+  policy: attach to the existing instance on port `9222` or do nothing.
+- It does not start a run. Use `python main.py` for that.
+- It does not enforce a human-approval queue. `roles.<key>.approval_required` is
+  stored and displayed, but `RequestPublishingApprovalHandler` blocks
+  unconditionally and no code unblocks it, so it is not an approval gate.
+- It does not store a Groq key. `runtime.groq_env_var` only names the environment
+  variable; the key is read from the environment, never from config.
+
 ## Testing
 
 ```powershell
 # pytest suite
-python -m pytest tests/test_skill_system.py -v
+python -m pytest tests/ -q
+
+# Control Panel suite (config store, real HTTP, host/origin guard)
+python -m pytest tests/test_control_panel.py -v
 
 # Low-RAM pipeline smoke test (37 checks)
 python tests/test_low_ram_pipeline.py
@@ -37,8 +101,8 @@ python tests/test_low_ram_pipeline.py
 python v07/tests/run_tests.py
 
 # Lint with flake8
-flake8 main.py agent agents browser core skills workers tests --count --select=E9,F63,F7,F82 --show-source --statistics
-flake8 main.py agent agents browser core skills workers tests --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+flake8 main.py agent agents browser core skills workers tests panel run_panel.py --count --select=E9,F63,F7,F82 --show-source --statistics
+flake8 main.py agent agents browser core skills workers tests panel run_panel.py --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
 ```
 
 **Note**: No `pytest.ini`, `pyproject.toml`, `setup.cfg`, or `conftest.py`. Pytest uses default discovery. The v07 tests use a custom `_common.py` harness, not pytest.
@@ -46,7 +110,7 @@ flake8 main.py agent agents browser core skills workers tests --count --exit-zer
 ## Key Configuration
 
 - **`nexus_control.json`**: Main v09 control file. `social_settings` controls platforms and dry-run behavior; `runtime.loop` controls continuous vs single-pass. Mission/autopilot settings remain available for the role-driven path. `discord.webhook_env` names the env var for the webhook — never put a real URL in this file.
-- **`config/flows.json`**: Declarative v09 mission registry; add a platform URL and ordered intents here rather than adding platform selectors to `main.py`.
+- **`config/flows.json`**: Declarative v09 mission registry; add a platform URL and ordered intents here. Never add a selector to it — `core/intents.py` rejects one at load time.
 - **`config/default_config.json`**: Default config with role definitions, environment features, and version-specific training parameters.
 - **`config/strategy.json`**: Editorial strategy used by Gemini for captions, CTAs, and the shared cycle banner.
 - **Browser**: Chrome remote-debugging on port `9222`. `attach_first: true` means ChromeManager tries to attach to an existing Chrome instance first. Start Chrome with `--remote-debugging-port=9222 --user-data-dir=<path>` to enable attach-first.
@@ -61,22 +125,32 @@ flake8 main.py agent agents browser core skills workers tests --count --exit-zer
 
 ```
 main.py (thin entrypoint)
+run_panel.py (Control Panel launcher, no arguments)
 ├── agent/       Role, task, planner, runtime, reporting, Groq advisor
+├── panel/       Control Panel config store, HTTP server, single-file UI
 ├── autopilot/   Config-driven autopilot runner and modules
-├── browser/     Chrome manager, Selenium adapter
-├── core/        State manager, control loader, event types, config helpers
+├── browser/     Chrome manager, Selenium adapter, CDP engine
+├── core/        State manager, control loader, event types, config helpers, conditions, intents
 ├── workers/     DesktopVisionWorker, SystemOSWorker, AlertBridge
 ├── skills/      Skill registry, roles, handlers
 ├── agents/      Base agent, TinyBrainAgent
 ├── v07/         Real-browser environment, missions, policies, tests (legacy research)
 ├── v08/         Online Double-DQN trainer with optional Groq feedback
 ├── models/      Saved model JSON files (V0.6 = best verified)
-├── config/      default_config.json
+├── config/      default_config.json, flows.json, persona.json, strategy.json
 ├── results/     Run summaries, decision logs, tasks.json, evidence
 └── reports/     Design, audit, validation reports
 ```
 
 **Important**: Both `agent/` and `agents/` directories exist. `agent/` holds the primary role/task/runtime system. `agents/` holds `tiny_brain_agent.py` (the Discord bot agent). `autopilot/` is the config-driven runner introduced as the primary UX.
+
+## Key Configuration
+
+- **`nexus_control.json`**: Main v09 control file. `social_settings` controls platforms and dry-run behavior; `runtime.loop` controls continuous vs single-pass. Mission/autopilot settings remain available for the role-driven path. `discord.webhook_env` names the env var for the webhook — never put a real URL in this file.
+- **`config/flows.json`**: Declarative v09 mission registry; add a platform URL and ordered intents here. Never add a selector to it — `core/intents.py` rejects one at load time.
+- **`config/default_config.json`**: Default config with role definitions, environment features, and version-specific training parameters.
+- **`config/strategy.json`**: Editorial strategy used by Gemini for captions, CTAs, and the shared cycle banner.
+- **Browser**: Chrome remote-debugging on port `9222`. `attach_first: true` means ChromeManager tries to attach to an existing Chrome instance first. Start Chrome with `--remote-debugging-port=9222 --user-data-dir=<path>` to enable attach-first.
 
 ## Browser Automation
 
@@ -90,10 +164,34 @@ main.py (thin entrypoint)
 
 ### V09 Publishing Guarantees
 
-- `config/flows.json` is the source of platform mission order: `DRAFT_CONTENT`, `ENSURE_COMPOSER`, `TYPE_CAPTION`, `PUBLISH_POST`, and `FIRST_COMMENT`.
-- `bridge/gemini_session.py` generates `data/current_cycle_banner.png` once per cycle; live contracts attach that same file through CDP `DOM.setFileInputFiles`.
-- Semantic publishing handles LinkedIn's `Next` then `Post` transition without platform-specific selectors in the v09 contract.
-- A live post is not considered complete until the post permalink and first CTA comment are verified. If Gemini cannot produce the banner, the cycle stops before publishing.
+`flows.json` is state-driven. The user writes only high-level intents; the
+engine resolves every element itself. There are no CSS selectors anywhere in the
+config and no tuned sleeps anywhere in the flow.
+
+- **Intents** (the complete vocabulary): `INJECT_PROMPT`, `WAIT_UNTIL`,
+  `CAPTURE_BANNER`, `OPEN_COMPOSER`, `TYPE_CAPTION`, `ATTACH_MEDIA`,
+  `SUBMIT_POST`, `POST_FIRST_COMMENT`. Unknown names fail at compile time.
+- **Conditions** (`core/conditions.py`): `IMAGE_RENDERED`, `COMPOSER_READY`,
+  `POST_MOUNTED`, `PROMPT_READY`. A `WAIT_UNTIL` names a state, never a
+  duration; its `timeout_sec` is a failure ceiling, not a plan.
+- `CDPEngine.wait_until()` polls the condition every 250ms and returns the
+  instant it holds, so a fast page costs one probe and a slow one still fits
+  inside its ceiling. This single primitive replaces every `sleep N` guess.
+- A `WAIT_UNTIL` is never retried. A timeout is a diagnosis, not a hiccup, and
+  on expiry it captures an x-ray and asks Gemini what is actually on screen.
+- `core/intents.py` rejects any selector, locator, or inline JS found in a flow,
+  so the architecture cannot silently regress to hand-tuned selectors.
+- A flow containing `SUBMIT_POST` must also wait for `POST_MOUNTED`; otherwise a
+  dismissed dialog is indistinguishable from a published post and the CTA
+  comment lands on the previous post.
+- `bridge/gemini_session.py` generates `data/current_cycle_banner.png` once per
+  cycle and captures it with a CDP bounding-box screenshot; live contracts
+  attach that file through CDP `DOM.setFileInputFiles`.
+- Semantic publishing handles LinkedIn's `Next` then `Post` transition without
+  platform-specific selectors in the v09 contract.
+- A live post is not considered complete until the post permalink and first CTA
+  comment are verified. If Gemini cannot produce the banner, the cycle degrades
+  to text-only publishing rather than dropping the platform.
 
 ## V0.8 Training
 

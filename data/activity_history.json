@@ -394,5 +394,95 @@
     "comment": "DM me your slowest manual workflow and I'll map out a custom automation system for your agency.",
     "source": "gemini",
     "ts": 1790390490
+  },
+  {
+    "platform": "facebook",
+    "passed": false,
+    "reward": -1.0,
+    "post": "Automating our client's manual multi-platform lead aggregation gave their sales team back 18 full hours every week, which they immediately redirected into closing four additional high-ticket client retainer deals within the first month alone. Eliminating the endless copy-pasting of prospect data allowed their core account managers to double their weekly pitch volume without adding a single new team member.",
+    "comment": "Send me a DM with your most repetitive daily process and I will map out a custom automation built for your exact workflow.",
+    "source": "fallback:no_gemini_tab",
+    "artwork": "banner",
+    "ts": 1790911310
+  },
+  {
+    "platform": "x",
+    "passed": false,
+    "reward": -1.0,
+    "post": "JSON {\"action\": \"CLICK\", \"target_text\": \"Compose\"} (Note: Since no screenshot was provided in your request, this output assumes standard UI patterns where initiating or ensuring a composer uses the \"Compose\" action. Please upload or attach the screenshot if you need an",
+    "comment": "DM me if your agency wants a custom automation that handles this end to end.",
+    "source": "gemini",
+    "artwork": "banner",
+    "ts": 1790911446
+  },
+  {
+    "platform": "linkedin",
+    "passed": false,
+    "reward": -1.0,
+    "post": "JSON {\"action\": \"CLICK\", \"target_text\": \"Compose\"} (Note: Since no screenshot was provided in your request, this output assumes standard UI patterns where initiating or ensuring a composer uses the \"Compose\" action. Please upload or attach the screenshot if you need an exact match from a specific interface.)",
+    "comment": "DM me if your agency wants a custom automation that handles this end to end.",
+    "source": "fallback:error",
+    "artwork": "banner",
+    "ts": 1790911560
+  },
+  {
+    "platform": "facebook",
+    "passed": false,
+    "reward": 4.0,
+    "post": "An SEO agency reclaimed 22 hours every single week that used to be buried in client backlink tracking and manual audit reporting. Instead of spending Fridays compiling spreadsheets, the team redirected those hours into high-ticket client strategy, scaling their account pipeline by 35% in two months.",
+    "comment": "Send me a message if you want a custom automation designed to give your team back their weekly bandwidth.",
+    "source": "gemini",
+    "artwork": "banner",
+    "ts": 1790914554
+  },
+  {
+    "platform": "facebook",
+    "passed": true,
+    "reward": 8.0,
+    "post": "A growing digital marketing team reclaimed 18 hours every week after eliminating manual cross-platform ad performance logging and custom reporting builds. They channeled those newly available hours straight into proactive campaign optimization, driving a 28% increase in average client return on ad spend within thirty days.",
+    "comment": "Send me a message if you want a custom automation built to hand your team back their weekly bandwidth.",
+    "source": "gemini",
+    "artwork": "banner",
+    "ts": 1790916083
+  },
+  {
+    "platform": "x",
+    "passed": false,
+    "reason": "page never loaded",
+    "post": "An e-commerce agency eliminated the daily four-hour grind of manually updating client pricing and competitor catalog benchmarks across thousands of product lines. By fully automating the market price tracking pipeline, the team restored 20 hours of strategic execution",
+    "comment": "Send me a DM to discuss replacing your team's most time-consuming manual workflow with a custom automation solution.",
+    "source": "gemini",
+    "artwork": "banner",
+    "ts": 1790916243
+  },
+  {
+    "platform": "x",
+    "passed": false,
+    "reward": 4.0,
+    "post": "An SEO team reclaimed 18 hours every week by removing manual rank tracking assembly. They spent those hours optimizing live campaigns, driving a 30% revenue boost across client accounts.",
+    "comment": "DM me to turn your team's manual hours into new revenue capacity.",
+    "source": "gemini",
+    "artwork": "banner",
+    "ts": 1790916583
+  },
+  {
+    "platform": "linkedin",
+    "passed": false,
+    "reward": -1.0,
+    "post": "An e-commerce brand increased monthly bottom-line revenue by $24,000 after eliminating 16 weekly hours of manual price-matching and inventory reconciliation. Replacing manual data updates with a continuous background sync allowed the strategy team to capitalize immediately on trending product margins.",
+    "comment": "Send me a DM if you want to turn your agency or store's manual workflows into measurable revenue growth.",
+    "source": "gemini",
+    "artwork": "banner",
+    "ts": 1790916756
+  },
+  {
+    "platform": "x",
+    "passed": false,
+    "reward": 4.0,
+    "post": "An SEO firm expanded account capacity by 35% after reclaiming 18 weekly hours previously spent compiling manual rank reports. Their lead strategists redirected those hours straight into high-ticket client acquisition and campaign scaling.",
+    "comment": "DM me to replace your team's manual operations with scalable revenue capacity.",
+    "source": "gemini",
+    "artwork": "banner",
+    "ts": 1790917402
   }
 ]

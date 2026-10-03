@@ -1,40 +1,185 @@
-# This workflow will install Python dependencies, run tests and lint with a variety of Python versions
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-python
+# Lint, test, and invariant checks for NEXUS.
+#
+# Design notes, each of which cost a real bug to learn:
+#
+# * Every branch runs, not just main. The previous `branches: [main]` meant a
+#   push to a feat/* or real/actions branch produced zero checks, so work sat on
+#   those branches looking green because nothing had ever run on them.
+# * Windows is in the matrix. Every encoding failure this project has had was
+#   Windows-only: a UTF-8 BOM that blanked the config files, and CRLF/em-dash
+#   corruption from PowerShell rewrites. Checking only ubuntu tested a platform
+#   the code never runs on.
+# * 3.12 is included because that is what the publisher actually runs on. 3.9
+#   and 3.10 are deliberately absent: the live path uses PEP 604 annotations
+#   (`str | None`), which is a SyntaxError there.
+# * Research dirs v01-v08 are compiled and hard-linted. They were skipped for
+#   years, which is how a file whose first line was a markdown title instead of
+#   a docstring and an `np.array()` call with no numpy import both survived.
 
 name: Python package
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "**" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "**" ]
+  workflow_dispatch:
+
+# A superseded run on the same branch is wasted minutes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+  # Hard-lint target list. This is the whole repository on purpose: the previous
+  # list omitted panel/, run_panel.py and every research dir, so a syntax error
+  # in any of them passed CI.
+  TARGETS: >-
+    main.py run_panel.py agent agents autopilot browser bridge core mission
+    panel schema skills workers v01 v02 v03 v031 v04 v05 v06 v07 v08
 
 jobs:
-  build:
-
-    runs-on: ubuntu-latest
+  lint-and-test:
+    name: lint+test (${{ matrix.os }}, py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11"]
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12"]
+
+    defaults:
+      run:
+        # Windows runners default to PowerShell, and the steps below use POSIX
+        # test syntax and rely on $TARGETS word-splitting. Without this the
+        # windows leg fails on its first command rather than on anything real.
+        shell: bash
 
     steps:
     - uses: actions/checkout@v4
+
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v3
+      uses: actions/setup-python@v5
       with:
         python-version: ${{ matrix.python-version }}
+
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        python -m pip install flake8 pytest
+        python -m pip install flake8 pytest pytest-timeout
         if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-    - name: Lint with flake8
+
+    - name: Byte-compile the whole repository
       run: |
-        # stop the build if there are Python syntax errors or undefined names
-        flake8 main.py agent agents browser core skills workers tests --count --select=E9,F63,F7,F82 --show-source --statistics
-        # exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
-        flake8 main.py agent agents browser core skills workers tests --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+        # Unquoted targets so a future directory is not silently excluded.
+        python -m compileall -q $TARGETS
+
+    - name: Hard lint (syntax errors, undefined names)
+      run: |
+        flake8 $TARGETS --count --select=E9,F63,F7,F82 --show-source --statistics
+
+    - name: Advisory lint (reported, not enforced)
+      run: |
+        flake8 $TARGETS --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+
     - name: Test with pytest
       run: |
-        pytest
+        # The cap is the point. These tests must never touch a real browser or a
+        # real network; a run that quietly grows from seconds into minutes is a
+        # test that stopped being hermetic, and without a cap that regression is
+        # invisible because it only looks slow.
+        pytest -q --timeout=120
+
+    - name: Low-RAM pipeline checks
+      run: |
+        # Not a pytest module: a standalone 37-check script.
+        python tests/test_low_ram_pipeline.py
+
+  config-integrity:
+    name: config integrity
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Config files are UTF-8, BOM-free, and parse
+      run: |
+        # Three of the five readers parse these as plain utf-8, so a BOM written
+        # by the Control Panel or by PowerShell makes json.load fail and the
+        # runtime silently falls back to text-only. This has happened twice.
+        python - <<'PY'
+        import json, pathlib, sys
+
+        files = [
+            "nexus_control.json",
+            "config/flows.json",
+            "config/persona.json",
+            "config/strategy.json",
+            "config/default_config.json",
+        ]
+        bad = 0
+        for name in files:
+            p = pathlib.Path(name)
+            if not p.exists():
+                print(f"SKIP  {name} (absent)")
+                continue
+            raw = p.read_bytes()
+            if raw.startswith(b"\xef\xbb\xbf"):
+                print(f"FAIL  {name}: has a UTF-8 BOM")
+                bad += 1
+                continue
+            try:
+                json.loads(raw.decode("utf-8"))
+            except Exception as exc:
+                print(f"FAIL  {name}: {type(exc).__name__}: {exc}")
+                bad += 1
+                continue
+            print(f"ok    {name}")
+        sys.exit(1 if bad else 0)
+        PY
+
+    - name: No live credentials committed
+      run: |
+        # A webhook in nexus_control.json is the one secret this project is
+        # explicitly told never to write; it belongs in the environment.
+        python - <<'PY'
+        import pathlib, re, sys
+
+        patterns = {
+            # A live Discord webhook is a numeric id plus a ~68 char token.
+            # Matching the bare path instead also matched the documented
+            # placeholder `.../webhooks/YOUR_REAL_HOOK` in README.md and
+            # AGENTS.md, and a check that is red on the first run is a check
+            # somebody deletes.
+            "discord webhook": r"discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_\-]{50,}",
+            "groq key": r"\bgsk_[A-Za-z0-9]{20,}",
+            "github token": r"\bgh[pousr]_[A-Za-z0-9]{20,}",
+            "google api key": r"\bAIza[0-9A-Za-z_\-]{30,}",
+            "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY",
+        }
+        skip = {".git", "__pycache__", ".venv", "tmp_snapshots", "data",
+                "results", "reports"}
+        bad = 0
+        for p in pathlib.Path(".").rglob("*"):
+            if not p.is_file() or any(s in p.parts for s in skip):
+                continue
+            if p.suffix.lower() in {".png", ".jpg", ".gz", ".pyc", ".pdf"}:
+                continue
+            try:
+                text = p.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            for label, pat in patterns.items():
+                for m in re.finditer(pat, text):
+                    line = text[:m.start()].count("\n") + 1
+                    print(f"FAIL  {p}:{line}: {label}")
+                    bad += 1
+        if bad:
+            print(f"\n{bad} credential-shaped string(s) committed.")
+        sys.exit(1 if bad else 0)
+        PY

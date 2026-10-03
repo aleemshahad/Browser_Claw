@@ -8,11 +8,17 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from browser.cdp_engine import CDPEngine, find_page_target
+from core import diagnostics
 
 logger = logging.getLogger("nexus.doctor")
 BASE = Path(__file__).resolve().parent.parent
 XRAY_FILE = BASE / "tmp_snapshots" / "xray.jpg"
 GEMINI_HINT = "gemini.google.com"
+
+# The failure summary riding along in the prompt. Enough to identify the cause,
+# short enough that it cannot crowd out the instruction to answer in JSON.
+MAX_REASON_CHARS = 240
+
 PROMPT_SELECTORS = [
     "rich-textarea .ql-editor",
     "div[contenteditable='true'][role='textbox']",
@@ -38,8 +44,15 @@ class Doctor:
             logger.warning("Doctor x-ray failed: %s", exc)
             return None
 
-    async def consult(self, cdp: Any, image_path: str, intent: str) -> Dict[str, str]:
-        """Ask Gemini for strict JSON while leaving the social session intact."""
+    async def consult(self, cdp: Any, image_path: str, intent: str,
+                      reason: str = "") -> Dict[str, str]:
+        """Ask Gemini for strict JSON while leaving the social session intact.
+
+        `reason` is a capped one-line summary of what already failed. Passing it
+        is what stops the Doctor from proposing the exact click that was just
+        tried and exhausted its retries: without it the model sees a screenshot
+        and no history, so its best guess is the same guess three times running.
+        """
         engine = CDPEngine()
         try:
             if not await engine.connect(url_contains=GEMINI_HINT):
@@ -49,6 +62,11 @@ class Doctor:
                 "and return strictly JSON: {\"action\": \"CLICK\", "
                 "\"target_text\": \"exact text on button or element to click\"}"
             )
+            if reason:
+                prompt += (
+                    "\nAlready attempted and failed, so do not repeat it: "
+                    f"{diagnostics.capped(reason, MAX_REASON_CHARS)}"
+                )
             editor = await self._find_editor(engine)
             if not editor:
                 return {}
@@ -68,7 +86,8 @@ class Doctor:
             remedy = json.loads(match.group(0))
             return remedy if isinstance(remedy, dict) else {}
         except Exception as exc:
-            logger.warning("Doctor consultation failed: %s", exc)
+            diagnostics.log_failure(logger, "Doctor consultation failed", exc,
+                                    context="consult")
             return {}
         finally:
             await engine.close()

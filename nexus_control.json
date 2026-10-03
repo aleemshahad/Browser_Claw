@@ -1,66 +1,25 @@
 {
-  "_comment": "NEXUS autopilot control file. Edit toggles below then run: python main.py",
-  "_webhook_note": "Set DISCORD_WEBHOOK_URL environment variable — do NOT put a real webhook URL in this file.",
-
-  "active_modules": {
-    "social_media_autopilot": true,
-    "trading_mt5_watchdog": false,
-    "local_repos_manager": true,
-    "skill_mission_runner": true
-  },
-
-  "mission": {
-    "role": "SOCIAL_MEDIA_MANAGER",
-    "autonomous": true,
-    "max_tasks_per_tick": 2,
-    "max_steps_per_task": 4,
-    "evidence_dir": "results/evidence",
-    "task_state_file": "results/tasks.json",
-    "report_dir": "reports/autonomous",
-    "checkpoint_path": "results/autopilot_state.json",
-    "mission_id": "social-media-manager"
-  },
+  "_comment": "NEXUS v09 control file. Edit the toggles below, then run: python main.py",
+  "_consumed_by": "Every key in this file is read by main.py or browser/cdp_engine.py. The legacy autopilot/role-skill path is no longer wired to the v09 publisher, so its sections (active_modules, mission, fail_safe, discord) were removed rather than left behind as settings that silently do nothing.",
 
   "social_settings": {
+    "_comment": "Read by main.py: platforms, dry_run.",
     "platforms": ["facebook", "x", "linkedin"],
-    "platform_urls": {
-      "facebook": "https://www.facebook.com/",
-      "x": "https://x.com/home",
-      "linkedin": "https://www.linkedin.com/feed/"
-    },
-    "plan_duration_days": 30,
-    "auto_generate_content": true,
-    "auto_schedule": false,
     "dry_run": false
   },
 
   "browser": {
+    "_comment": "engine/port describe the live CDP attachment. The v09 publisher never launches Chrome; it attaches to the instance you already have running with --remote-debugging-port. port is read by browser/cdp_engine.configured_port().",
     "engine": "cdp_direct",
-    "chrome_profile_path": "E:\\Social_media_Automation\\chrome_profile",
-    "debugger_port": 9222,
-    "attach_first": true,
-    "page_load_timeout": 60,
-    "headed_ui": true,
-    "use_selenium": false,
-    "cdp_websocket_path": "/devtools/browser"
-  },
-
-  "discord": {
-    "enabled": false,
-    "webhook_env": "DISCORD_WEBHOOK_URL"
-  },
-
-  "fail_safe": {
-    "max_retries": 3,
-    "alert_on_failure": true,
-    "pause_on_escalation": true
+    "port": 9222,
+    "headed_ui": true
   },
 
   "runtime": {
+    "_comment": "Read by main.py: loop, tick_seconds, post_cooldown_seconds, platform_cooldown_seconds.",
     "loop": true,
     "tick_seconds": 60,
     "post_cooldown_seconds": 15,
-    "platform_cooldown_seconds": 5,
-    "log_to_terminal": true
+    "platform_cooldown_seconds": 5
   }
 }
