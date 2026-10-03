@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXUS Control Panel</title>
+<style>
+  /* System fonts only. No webfont download: this has to feel instant on a
+     low-end machine and work with no internet connection. */
+  :root{
+    --bg:#0f1115; --panel:#171a21; --line:#262b36; --ink:#e6e9ef; --dim:#9aa4b2;
+    --accent:#4a9eff; --live:#3fb950; --legacy:#d29922; --stored:#8b949e;
+    --bad:#f85149; --radius:6px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+  header{padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel);
+    display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  h1{font-size:16px;margin:0;letter-spacing:.4px}
+  .sub{color:var(--dim);font-size:12px}
+  nav{display:flex;gap:4px;padding:10px 20px 0;flex-wrap:wrap}
+  nav button{background:none;border:1px solid transparent;border-bottom:none;color:var(--dim);
+    padding:8px 14px;border-radius:var(--radius) var(--radius) 0 0;cursor:pointer;font-size:13px}
+  nav button.on{background:var(--panel);border-color:var(--line);color:var(--ink);font-weight:600}
+  main{padding:20px;max-width:1080px}
+  section{display:none}
+  section.on{display:block}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:16px;margin-bottom:16px}
+  .card h2{margin:0 0 4px;font-size:14px;letter-spacing:.4px}
+  .card .blurb{color:var(--dim);font-size:12px;margin:0 0 14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:14px}
+  .f{padding:10px 0;border-bottom:1px solid #1e222b}
+  .f:last-child{border-bottom:none}
+  .f label{display:flex;align-items:center;gap:8px;margin-bottom:4px;font-weight:600;font-size:13px}
+  input[type=text],input[type=number],select,textarea{width:100%;background:#0d1016;color:var(--ink);
+    border:1px solid var(--line);border-radius:4px;padding:7px 9px;font:inherit;font-size:13px}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
+  textarea{min-height:64px;resize:vertical}
+  input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);cursor:pointer}
+  .help{color:var(--dim);font-size:11.5px;margin-top:4px}
+  .badge{font-size:10px;padding:2px 6px;border-radius:3px;font-weight:700;letter-spacing:.5px;
+    cursor:help;white-space:nowrap}
+  .b-live{background:rgba(63,185,80,.15);color:var(--live);border:1px solid rgba(63,185,80,.35)}
+  .b-legacy{background:rgba(210,153,34,.15);color:var(--legacy);border:1px solid rgba(210,153,34,.35)}
+  .b-stored{background:rgba(139,148,158,.15);color:var(--stored);border:1px solid rgba(139,148,158,.35)}
+  .consumer{color:#5d6673;font-size:10.5px;font-family:Consolas,monospace;margin-top:3px}
+  button.act{background:var(--accent);color:#07101d;border:none;border-radius:4px;
+    padding:8px 16px;font-weight:700;cursor:pointer;font-size:13px}
+  button.act:disabled{opacity:.4;cursor:default}
+  button.ghost{background:none;color:var(--dim);border:1px solid var(--line);border-radius:4px;
+    padding:8px 14px;cursor:pointer;font-size:13px}
+  button.ghost:hover{color:var(--ink);border-color:var(--dim)}
+  #toast{position:fixed;bottom:18px;right:18px;padding:11px 16px;border-radius:var(--radius);
+    background:#0d1016;border:1px solid var(--line);display:none;max-width:440px;font-size:13px;
+    box-shadow:0 6px 20px rgba(0,0,0,.5)}
+  #toast.ok{border-color:var(--live);color:var(--live)}
+  #toast.err{border-color:var(--bad);color:var(--bad)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #1e222b;vertical-align:top}
+  th{color:var(--dim);font-weight:600;font-size:11px;letter-spacing:.4px}
+  .status{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+  .stat{background:#0d1016;border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px}
+  .stat .k{color:var(--dim);font-size:11px;letter-spacing:.4px}
+  .stat .v{font-size:14px;font-weight:600;margin-top:3px;word-break:break-word}
+  .pill{display:inline-block;padding:2px 7px;border-radius:10px;font-size:11px;font-weight:700}
+  .p-ok{background:rgba(63,185,80,.15);color:var(--live)}
+  .p-no{background:rgba(248,81,73,.15);color:var(--bad)}
+  .skills{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px;margin-top:10px}
+  .sk{display:flex;gap:9px;align-items:flex-start;padding:8px;background:#0d1016;
+    border:1px solid var(--line);border-radius:4px}
+  .sk .d{font-size:11.5px;color:var(--dim);margin-top:2px}
+  .roles{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+  pre{background:#0d1016;border:1px solid var(--line);border-radius:4px;padding:12px;
+    overflow:auto;max-height:340px;font-size:11.5px;color:#b9c2ce}
+  .note{color:var(--dim);font-size:12px;background:rgba(210,153,34,.08);
+    border-left:2px solid var(--legacy);padding:9px 12px;border-radius:0 4px 4px 0;margin-bottom:14px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>NEXUS Control Panel</h1>
+  <span class="sub">edits the real config &mdash; no simulation</span>
+  <span style="flex:1"></span>
+  <button class="ghost" id="btnRefresh">Refresh status</button>
+  <button class="ghost" id="btnView">View saved file</button>
+</header>
+
+<nav>
+  <button data-sec="config" class="on">CONFIG</button>
+  <button data-sec="persona">USER PERSONA</button>
+  <button data-sec="role">ROLE / SKILLS</button>
+  <button data-sec="settings">SETTINGS</button>
+</nav>
+
+<main>
+  <div class="card">
+    <h2>LIVE STATUS</h2>
+    <p class="blurb">Read from the real machine: Chrome's debugger, the task ledger, and the banner files. Refresh after saving.</p>
+    <div class="status" id="status">loading&hellip;</div>
+  </div>
+
+  <section id="sec-config" class="on"></section>
+  <section id="sec-persona"></section>
+  <section id="sec-role"></section>
+  <section id="sec-settings"></section>
+
+  <div class="card">
+    <h2>CONFIG FILE ON DISK</h2>
+    <p class="blurb">The exact JSON NEXUS reads. Use this to confirm a save landed.</p>
+    <select id="fileSel">
+      <option value="nexus_control">nexus_control.json</option>
+      <option value="persona">config/persona.json</option>
+      <option value="default_config">config/default_config.json</option>
+    </select>
+    <pre id="fileOut">press &quot;View saved file&quot;</pre>
+  </div>
+</main>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+// No framework, no bundler, no CDN. The panel is a settings form; that does not
+// justify shipping a runtime to a 4 GB machine.
+
+let STATE = null;                 // /api/state payload
+let ROLE_KEY = null;              // role currently being edited
+let ROLE_SKILLS = [];             // effective skill ids for ROLE_KEY
+const DIRTY = new Set();          // field ids changed but not saved
+
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------- helpers
+function toast(msg, ok) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = ok ? "ok" : "err";
+  t.style.display = "block";
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => { t.style.display = "none"; }, ok ? 4200 : 9000);
+}
+
+async function api(path, body) {
+  const opts = body
+    ? { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body) }
+    : {};
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({ ok: false, error: "bad JSON" }));
+  if (!res.ok || data.ok === false) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+// Building markup with string concatenation and untrusted config values would
+// be an injection risk, so every value goes in through textContent.
+function el(tag, attrs, kids) {
+  const n = document.createElement(tag);
+  for (const k in (attrs || {})) {
+    if (k === "class") n.className = attrs[k];
+    else if (k === "type") n.type = attrs[k];
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), attrs[k]);
+    else n.setAttribute(k, attrs[k]);
+  }
+  for (const kid of (kids || [])) {
+    if (kid == null) continue;
+    n.appendChild(typeof kid === "string" ? document.createTextNode(kid) : kid);
+  }
+  return n;
+}
+
+function badge(f) {
+  const map = { live: "LIVE", legacy: "LEGACY", stored: "STORED" };
+  const b = el("span", { class: "badge b-" + f.status }, [map[f.status] || f.status]);
+  b.title = STATE.status_text[f.status] || f.status;
+  return b;
+}
+
+// ---------------------------------------------------------------- fields
+function makeInput(f) {
+  let input;
+  if (f.type === "bool") {
+    input = el("input", { type: "checkbox" });
+    input.checked = Boolean(STATE.values[f.id]);
+    input.addEventListener("change", () => {
+      DIRTY.add(f.id); markDirty(f.id);
+    });
+  } else if (f.type === "select") {
+    input = el("select", {});
+    for (const opt of f.options) {
+      const o = el("option", { value: opt }, [opt]);
+      if (STATE.values[f.id] === opt) o.selected = true;
+      input.appendChild(o);
+    }
+    input.addEventListener("change", () => { DIRTY.add(f.id); markDirty(f.id); });
+  } else if (f.type === "list") {
+    const cur = Array.isArray(STATE.values[f.id]) ? STATE.values[f.id] : [];
+    input = el("textarea", { rows: String(Math.max(3, cur.length + 1)) });
+    input.value = cur.join("\n");
+    input.placeholder = "one entry per line";
+    input.addEventListener("input", () => { DIRTY.add(f.id); markDirty(f.id); });
+  } else if (f.type === "textarea") {
+    input = el("textarea", {});
+    input.value = STATE.values[f.id] == null ? "" : String(STATE.values[f.id]);
+    input.addEventListener("input", () => { DIRTY.add(f.id); markDirty(f.id); });
+  } else {
+    input = el("input", { type: f.type === "number" ? "number" : "text" });
+    input.value = STATE.values[f.id] == null ? "" : String(STATE.values[f.id]);
+    if (f.min != null) input.min = f.min;
+    if (f.max != null) input.max = f.max;
+    if (f.step != null) input.step = f.step;
+    input.addEventListener("input", () => { DIRTY.add(f.id); markDirty(f.id); });
+  }
+  input.dataset.fid = f.id;
+  return input;
+}
+
+function markDirty(fid) {
+  const btn = $("save-" + fid.split(".")[0]);
+  if (btn) btn.disabled = false;
+}
+
+function readInput(f) {
+  const input = document.querySelector('[data-fid="' + CSS.escape(f.id) + '"]');
+  if (!input) return undefined;
+  if (f.type === "bool") return input.checked;
+  if (f.type === "number") return input.value === "" ? 0 : Number(input.value);
+  if (f.type === "list") {
+    return input.value.split("\n").map(s => s.trim()).filter(Boolean);
+  }
+  return input.value;
+}
+
+function fieldBlock(f) {
+  const wrap = el("div", { class: "f" });
+  wrap.appendChild(el("label", {}, [f.label, badge(f)]));
+  wrap.appendChild(makeInput(f));
+  if (f.help) wrap.appendChild(el("div", { class: "help" }, [f.help]));
+  wrap.appendChild(el("div", { class: "consumer" }, ["read by " + f.consumer]));
+  return wrap;
+}
+
+function renderSection(secId) {
+  const host = $("sec-" + secId);
+  host.textContent = "";
+  const meta = STATE.sections.find(s => s.id === secId);
+
+  const card = el("div", { class: "card" });
+  card.appendChild(el("h2", {}, [meta.title]));
+  card.appendChild(el("p", { class: "blurb" }, [meta.blurb]));
+
+  const grid = el("div", { class: "grid" });
+  const fields = STATE.fields.filter(f => f.section === secId);
+  for (const f of fields) grid.appendChild(fieldBlock(f));
+  card.appendChild(grid);
+
+  const save = el("button", { class: "act", id: "save-" + secId }, ["Save " + meta.title]);
+  save.disabled = true;
+  save.addEventListener("click", () => saveSection(secId, save));
+  card.appendChild(el("div", { style: "margin-top:14px" }, [save]));
+  host.appendChild(card);
+
+  if (secId === "settings") {
+    const note = el("div", { class: "card" });
+    note.appendChild(el("h2", {}, ["HONEST LIMITATIONS"]));
+    const ul = el("div", {});
+    [
+      "The v09 publisher is CDP-only. Selenium fields below are read by the legacy agent/autopilot path, not by main.py.",
+      "There is no human-approval queue anywhere in this codebase. The 'approval_required' list in ROLE / SKILLS is data that RoleManager surfaces; RequestPublishingApprovalHandler blocks unconditionally and nothing ever unblocks it.",
+      "Low-RAM behaviour is currently hardcoded, not configurable: MAX_TABS=2 (main.py) and POLL_INTERVAL_MS=250 (cdp_engine). The tick and cooldown fields above are the only real resource levers.",
+      "GROQ_API_KEY is never stored in any config file - it is read from the environment only, and this panel cannot read or set it.",
+    ].forEach(t => ul.appendChild(el("div", { class: "help", style: "padding:4px 0" }, ["- " + t])));
+    note.appendChild(ul);
+    host.appendChild(note);
+  }
+  host.appendChild(hostCards(secId));
+}
+
+function hostCards(secId) {
+  const frag = document.createDocumentFragment();
+  const card = el("div", { class: "card" });
+  card.appendChild(el("h2", {}, ["FILES THIS SECTION WRITES"]));
+  const files = [...new Set(STATE.fields.filter(f => f.section === secId).map(f => f.file))];
+  files.forEach(f => card.appendChild(
+    el("div", { class: "consumer" }, [STATE.files[f]])));
+  frag.appendChild(card);
+  return frag;
+}
+
+async function saveSection(secId, btn) {
+  const values = {};
+  for (const f of STATE.fields.filter(f => f.section === secId)) {
+    const v = readInput(f);
+    if (v !== undefined) values[f.id] = v;
+  }
+  btn.disabled = true;
+  btn.textContent = "Saving...";
+  try {
+    const res = await api("/api/config", { values });
+    toast("Saved " + res.saved.length + " setting(s) to disk: " +
+          res.files.map(p => p.split("\\").pop()).join(", "), true);
+    for (const id of res.saved) DIRTY.delete(id);
+    STATE = await api("/api/state");
+    renderSection(secId);
+    refreshStatus();
+  } catch (err) {
+    toast("Rejected: " + err.message, false);
+  } finally {
+    if ($("save-" + secId)) $("save-" + secId).disabled = DIRTY.size === 0;
+  }
+}
+
+// ---------------------------------------------------------------- roles
+let ROLE_RENDER = 0;
+
+async function renderRoles() {
+  const host = $("sec-role");
+  host.textContent = "";
+  // Every render claims a ticket. Async continuations from an older render
+  // compare against ROLE_RENDER and drop their output instead of appending a
+  // stale role's skills under a newer role's heading.
+  const token = ++ROLE_RENDER;
+  const data = STATE.roles || {};
+
+  if (data.error) {
+    host.appendChild(el("div", { class: "note" }, ["Could not read roles: " + data.error]));
+    return;
+  }
+
+  const pick = el("div", { class: "card" });
+  pick.appendChild(el("h2", {}, ["SELECT ROLE"]));
+  pick.appendChild(el("p", { class: "blurb" },
+    ["Source: " + data.default_config_path + " - read by agent/role_manager.py"]));
+
+  const tabs = el("div", { class: "roles" });
+  data.roles.forEach(r => {
+    const on = r.role_id === ROLE_KEY;
+    const b = el("button", { class: "act" }, [r.name]);
+    b.style.background = on ? "var(--accent)" : "transparent";
+    b.style.color = on ? "#07101d" : "var(--dim)";
+    b.style.border = "1px solid " + (on ? "var(--accent)" : "var(--line)");
+    b.addEventListener("click", () => { ROLE_KEY = r.role_id; renderRoles(); });
+    tabs.appendChild(b);
+  });
+  pick.appendChild(tabs);
+
+  const role = data.roles.find(r => r.role_id === ROLE_KEY);
+  if (!role) {
+    pick.appendChild(el("p", { class: "help" }, ["No roles defined."]));
+    host.appendChild(pick);
+    return;
+  }
+
+  if (data.default_role && role.name.toLowerCase() === String(data.default_role).toLowerCase()) {
+    pick.appendChild(el("div", { class: "help" }, ["default_role in the config file"]));
+  }
+
+  const defBtn = el("button", { class: "ghost" }, ["Set as default role"]);
+  defBtn.addEventListener("click", async () => {
+    try {
+      await api("/api/role", { role_key: role.role_id, patch: { make_default: true } });
+      toast("default_role set to " + role.name, true);
+      STATE = await api("/api/state");
+      await renderRoles();
+    } catch (e) { toast("Rejected: " + e.message, false); }
+  });
+  pick.appendChild(el("div", { style: "margin-top:12px" }, [defBtn]));
+  host.appendChild(pick);
+
+  // --- create a custom role
+  host.appendChild(createRoleCard());
+
+  // --- editable role detail
+  const det = el("div", { class: "card" });
+  det.appendChild(el("h2", {}, ["ROLE DETAIL - " + role.name]));
+  det.appendChild(el("p", { class: "blurb" },
+    ["Only keys that agent/role_manager.py actually reads are accepted. The API rejects anything else."]));
+
+  const listKeys = ["responsibilities", "objectives", "capabilities",
+                    "success_metrics", "constraints", "approval_required",
+                    "reporting_requirements", "preferred_platforms"];
+  const textKeys = ["description", "mission"];
+  const refs = {};
+
+  const grid = el("div", { class: "grid" });
+  for (const k of textKeys) {
+    const w = el("div", { class: "f" });
+    w.appendChild(el("label", {}, [k]));
+    const i = el("textarea", {});
+    i.value = role[k] == null ? "" : String(role[k]);
+    refs[k] = i;
+    w.appendChild(i);
+    grid.appendChild(w);
+  }
+  for (const k of listKeys) {
+    const w = el("div", { class: "f" });
+    w.appendChild(el("label", {}, [k, el("span", { class: "badge b-legacy" }, ["LEGACY"])]));
+    const i = el("textarea", { rows: "3" });
+    i.value = Array.isArray(role[k]) ? role[k].join("\n") : "";
+    i.placeholder = "one entry per line";
+    refs[k] = i;
+    w.appendChild(i);
+    grid.appendChild(w);
+  }
+  det.appendChild(grid);
+
+  const saveRole = el("button", { class: "act" }, ["Save role"]);
+  saveRole.addEventListener("click", async () => {
+    const patch = {};
+    for (const k of textKeys) patch[k] = refs[k].value;
+    for (const k of listKeys) {
+      patch[k] = refs[k].value.split("\n").map(s => s.trim()).filter(Boolean);
+    }
+    try {
+      await api("/api/role", { role_key: role.role_id, patch });
+      toast("Role " + role.name + " saved to default_config.json", true);
+      STATE = await api("/api/state");
+      await renderRoles();
+    } catch (e) { toast("Rejected: " + e.message, false); }
+  });
+  det.appendChild(el("div", { style: "margin-top:12px" }, [saveRole]));
+
+  if (role.approval_required && role.approval_required.length) {
+    det.appendChild(el("div", { class: "note", style: "margin-top:14px" },
+      ["Nothing enforces this list today. RequestPublishingApprovalHandler in " +
+       "skills/handlers.py blocks unconditionally and no code ever unblocks it, " +
+       "so do not rely on it as an approval gate."]));
+  }
+  host.appendChild(det);
+
+  await renderSkills(role, token);
+}
+
+function slugifyRole(name) {
+  return String(name || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+}
+
+function createRoleCard() {
+  const card = el("div", { class: "card" });
+  card.appendChild(el("h2", {}, ["CREATE AGENT ROLE"]));
+  card.appendChild(el("p", { class: "blurb" },
+    ["Adds a new role to config/default_config.json. The key is derived the same way " +
+     "agent/role_manager.py derives it (lowercase, spaces to underscores), so a role " +
+     "named here is immediately loadable by RoleManager."]));
+
+  const grid = el("div", { class: "grid" });
+  const nameF = el("div", { class: "f" });
+  nameF.appendChild(el("label", {}, ["Role name"]));
+  const nameI = el("input", { type: "text", placeholder: "e.g. Guest Post Seller" });
+  nameF.appendChild(nameI);
+
+  const descF = el("div", { class: "f" });
+  descF.appendChild(el("label", {}, ["description"]));
+  const descI = el("textarea", { rows: "2", placeholder: "What this role is for" });
+  descF.appendChild(descI);
+  grid.appendChild(nameF);
+  grid.appendChild(descF);
+  card.appendChild(grid);
+
+  const preview = el("div", { class: "help", style: "margin-top:8px" });
+  const sync = () => {
+    const k = slugifyRole(nameI.value);
+    preview.textContent = k ? "roles." + k + "  (default_config.json)" : "Enter a name";
+  };
+  nameI.addEventListener("input", sync);
+  sync();
+  card.appendChild(preview);
+
+  const btn = el("button", { class: "act" }, ["Create role"]);
+  btn.addEventListener("click", async () => {
+    const key = slugifyRole(nameI.value);
+    if (!key) { toast("Enter a role name first", false); return; }
+    const existing = ((STATE.roles || {}).roles || []).some(r => r.role_id === key);
+    if (existing) { toast("Role '" + key + "' already exists - select it to edit", false); return; }
+    try {
+      await api("/api/role", {
+        role_key: key,
+        patch: { description: descI.value.trim() },
+      });
+      toast("Created role " + key, true);
+      ROLE_KEY = key;
+      STATE = await api("/api/state");
+      await renderRoles();
+    } catch (e) { toast("Rejected: " + e.message, false); }
+  });
+  card.appendChild(el("div", { style: "margin-top:12px" }, [btn]));
+  return card;
+}
+
+async function renderSkills(role, token) {
+  const host = $("sec-role");
+  const card = el("div", { class: "card" });
+  card.appendChild(el("h2", {}, ["AVAILABLE SKILLS FOR " + role.name]));
+  card.appendChild(el("p", { class: "blurb" },
+    ["Ticking a box writes roles." + role.role_id + ".available_skills into " +
+     "config/default_config.json. That list overrides skills/roles.py:ROLE_SKILLS in " +
+     "RoleManager.load(), and agent/runtime.py plans exactly the list it returns. " +
+     "This is the real enable/disable switch - the Skill dataclass is frozen and has no flag."]));
+
+  const box = el("div", { class: "skills" });
+  card.appendChild(box);
+  host.appendChild(card);
+
+  // Ask the server what RoleManager would actually return for this role, rather
+  // than guessing client-side. Role's own available_skills wins over ROLE_SKILLS.
+  let granted = [];
+  try {
+    const res = await api("/api/role-skills?role_key=" + encodeURIComponent(role.role_id));
+    granted = res.skill_ids || [];
+  } catch (e) {
+    if (token === ROLE_RENDER) box.appendChild(el("div", { class: "note" }, ["Could not load skills: " + e.message]));
+    return;
+  }
+  // A newer render started while this request was in flight: drop everything.
+  if (token !== ROLE_RENDER) return;
+
+  const on = new Set(granted);
+  const rows = [];
+  for (const s of (STATE.skills || [])) {
+    if (s.error) { box.appendChild(el("div", { class: "help" }, [s.error])); continue; }
+    const row = el("div", { class: "sk" });
+    const cb = el("input", { type: "checkbox" });
+    cb.checked = on.has(s.skill_id);
+    const txt = el("div", {});
+    txt.appendChild(el("div", {}, [s.name]));
+    txt.appendChild(el("div", { class: "d" }, [s.description]));
+    txt.appendChild(el("div", { class: "consumer" }, [s.skill_id + " - risk: " + s.risk_level]));
+    row.appendChild(cb);
+    row.appendChild(txt);
+    box.appendChild(row);
+    rows.push({ cb, id: s.skill_id });
+  }
+
+  const save = el("button", { class: "act", style: "margin-top:14px" }, ["Save skill selection"]);
+  save.addEventListener("click", async () => {
+    const ids = rows.filter(r => r.cb.checked).map(r => r.id);
+    try {
+      await api("/api/role-skills", { role_key: role.role_id, skill_ids: ids });
+      toast("Skills saved for " + role.name + " (" + ids.length + " enabled)", true);
+      STATE = await api("/api/state");
+      await renderRoles();
+    } catch (e) { toast("Rejected: " + e.message, false); }
+  });
+  card.appendChild(save);
+}
+
+// ---------------------------------------------------------------- status
+async function refreshStatus() {
+  let d;
+  try { d = await api("/api/runtime"); }
+  catch (e) { $("status").textContent = "status unavailable: " + e.message; return; }
+
+  const r = d.runtime;
+  const box = $("status");
+  box.textContent = "";
+
+  const cdp = r.cdp || {};
+  const cdpText = cdp.ok
+    ? (cdp.targets === null || cdp.targets === undefined
+        ? "debugger reachable on :" + cdp.port + " - target list unavailable"
+        : (cdp.browser ? cdp.browser + " - " : "") + cdp.targets + " tab(s) on :" + cdp.port)
+    : "not reachable on port " + (cdp.port || "?") + (cdp.hint ? " - " + cdp.hint : "");
+  box.appendChild(stat("CHROME / CDP", cdpText, cdp.ok));
+
+  const t = r.tasks || {};
+  box.appendChild(stat("TASK LEDGER",
+    t.ok ? `${t.total} tasks - ` + Object.entries(t.counts || {})
+            .map(([k, v]) => `${v} ${k}`).join(", ")
+          : "no ledger yet", t.ok));
+
+  const planned = (t.publish || []).filter(p => p.id && String(p.id).startsWith("publish-"));
+  const pub = planned.map(p => String(p.id).replace("publish-", "") + ":" + p.status).join("  ");
+  const allDone = planned.length > 0 && planned.every(p => p.status === "COMPLETED");
+  box.appendChild(stat("TODAY'S PLATFORMS", pub || "none planned yet", allDone));
+
+  const c = r.control || {};
+  box.appendChild(stat("CONFIG AS READ BY NEXUS",
+    "enabled=" + c["runtime.enabled"] + " loop=" + c["runtime.loop"] +
+    " dry_run=" + c["social_settings.dry_run"] + " port=" + c["browser.port"], true));
+
+  const b = r.banner || {};
+  box.appendChild(stat("BANNER FILES",
+    [b.today && "today", b.cycle && "cycle", b.default && "default"]
+      .filter(Boolean).join(", ") || "none", b.today || b.cycle));
+}
+
+function stat(k, v, ok) {
+  const n = el("div", { class: "stat" });
+  n.appendChild(el("div", { class: "k" }, [k]));
+  const val = el("div", { class: "v" }, [String(v)]);
+  val.appendChild(document.createTextNode(" "));
+  val.appendChild(el("span", { class: "pill " + (ok ? "p-ok" : "p-no") },
+    [ok ? "OK" : "NO"]));
+  n.appendChild(val);
+  return n;
+}
+
+// ---------------------------------------------------------------- boot
+async function load() {
+  try {
+    STATE = await api("/api/state");
+    if (!ROLE_KEY && STATE.roles.roles.length) ROLE_KEY = STATE.roles.roles[0].role_id;
+    ["config", "persona", "settings"].forEach(renderSection);
+    await renderRoles();
+    await refreshStatus();
+  } catch (e) {
+    document.querySelector("main").textContent = "Could not load config: " + e.message;
+  }
+}
+
+document.querySelectorAll("nav button").forEach(b => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll("nav button").forEach(x => x.classList.remove("on"));
+    document.querySelectorAll("section").forEach(x => x.classList.remove("on"));
+    b.classList.add("on");
+    $("sec-" + b.dataset.sec).classList.add("on");
+  });
+});
+
+$("btnRefresh").addEventListener("click", refreshStatus);
+$("btnView").addEventListener("click", async () => {
+  try {
+    const d = await api("/api/file?name=" + $("fileSel").value);
+    $("fileOut").textContent = d.exists ? d.content : "(file does not exist)";
+  } catch (e) { $("fileOut").textContent = "error: " + e.message; }
+});
+
+load();
+</script>
+</body>
+</html>
