@@ -1,0 +1,65 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>NEXUS DOM FIXTURE: X compose</title>
+</head>
+<body style="font-family:Arial;margin:24px;background:#000;color:#fff">
+<h2>Fixture: X compose screen</h2>
+<p>This page reproduces the DOM shape that caused the real bug: the footer
+offers BOTH a primary "Post" button and a smaller "Schedule post" button.
+Both labels contain the substring "post". A semantic finder that does not
+disqualify "schedule" clicks the wrong one.</p>
+
+<div id="feed"></div>
+<pre id="permalink"></pre>
+<pre id="scheduled">0</pre>
+
+<div id="composer" style="border:1px solid #444;padding:12px">
+  <textarea id="text" rows="3" style="width:380px;background:#111;color:#fff"
+            placeholder="What's happening?"></textarea>
+  <div id="footer" style="display:flex;gap:12px;margin-top:8px">
+    <button id="schedule" aria-label="Schedule post"
+            style="font-size:12px;padding:4px 10px">Schedule post</button>
+    <button id="post" aria-label="Post"
+            style="font-size:15px;padding:8px 22px">Post</button>
+  </div>
+</div>
+
+<script>
+window.__clicks = [];
+const params = new URLSearchParams(location.search);
+if (params.get("schedule-only") === "1") {
+  // The variant where the primary control is gone and only the smaller
+  // "Schedule post" control remains. The finder must refuse to click it.
+  document.getElementById("post").style.display = "none";
+}
+
+function mountPost() {
+  const text = document.getElementById("text").value;
+  const art = document.createElement("article");
+  art.setAttribute("data-post", "true");
+  art.textContent = text;
+  document.getElementById("feed").appendChild(art);
+  document.getElementById("permalink").textContent =
+    "https://x.com/fixture/status/" + Math.floor(Math.random() * 1e9);
+  document.getElementById("post").disabled = true;
+  document.getElementById("schedule").disabled = true;
+}
+
+document.getElementById("post").addEventListener("click", () => {
+  window.__clicks.push("post");
+  if (document.getElementById("text").value.trim()) {
+    mountPost();
+  }
+});
+
+document.getElementById("schedule").addEventListener("click", () => {
+  window.__clicks.push("schedule");
+  document.getElementById("scheduled").textContent = "1";
+});
+
+document.getElementById("permalink").textContent = "";
+</script>
+</body>
+</html>

@@ -88,8 +88,18 @@ save goes back to the same file the runtime already reads.
 ## Testing
 
 ```powershell
-# pytest suite
+# pytest suite (skips the real-browser DOM tests automatically when Chrome is down)
 python -m pytest tests/ -q
+
+# The real-browser DOM tier: production CDPEngine + semantic_finder +
+# BanditSupervisor driving local HTML fixtures (tests/fixtures/) in a live Chrome.
+# No mock below the DOM. Skips, never fails, when 127.0.0.1:9222 is unreachable.
+# To actually run it, start Chrome first, then:
+#   chrome --remote-debugging-port=9222 --user-data-dir=<profile>
+#   python -m pytest tests/test_dom_integration.py -v
+
+# Policy + enforcement tier (pure logic, always runs):
+python -m pytest tests/test_policy.py tests/test_policy_enforcement.py -v
 
 # Control Panel suite (config store, real HTTP, host/origin guard)
 python -m pytest tests/test_control_panel.py -v
@@ -104,6 +114,14 @@ python v07/tests/run_tests.py
 flake8 main.py agent agents browser core skills workers tests panel run_panel.py --count --select=E9,F63,F7,F82 --show-source --statistics
 flake8 main.py agent agents browser core skills workers tests panel run_panel.py --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
 ```
+
+**Which tests need a browser.** Only `tests/test_dom_integration.py` touches a live
+Chrome (the DOM-tier tests above). Every other test file runs hermetically: the
+policy, semantic-finder, state-driven, circuit-breaker, and retry suites drive
+the real logic with a recording CDP double, so they pass on a CI runner with no
+browser. `test_dom_integration.py` is the only one that skips rather than fails
+when the debugger port is closed, and it is the only one that should take more
+than a few seconds.
 
 **Note**: There is a `pytest.ini`, but it only registers the `probe` marker; it sets no `addopts` and no `testpaths`, so discovery is still pytest's default. There is no `pyproject.toml`, `setup.cfg`, or `conftest.py`. The v07 tests use a custom `_common.py` harness, not pytest.
 

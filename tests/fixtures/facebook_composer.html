@@ -1,0 +1,77 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>NEXUS DOM FIXTURE: Facebook composer</title>
+</head>
+<body style="font-family:Arial;margin:24px;background:#f0f2f5;color:#050505">
+<h2>Fixture: Facebook composer</h2>
+<p>Reproduces the two real Facebook shapes the CDP path depends on: a hidden
+<code>input[type=file]</code> that CDP assigns files to without opening the
+OS picker, and an asynchronously re-rendered preview. The <code>?broken=1</code>
+variant accepts the file but never renders the preview -- the exact failure
+mode that used to publish a real post with no image while reporting success.</p>
+
+<div id="feed"></div>
+
+<div id="composer" style="background:#fff;border-radius:8px;padding:12px;width:480px">
+  <textarea id="text" rows="3" style="width:100%;border:none;outline:none"
+            placeholder="What's on your mind?"></textarea>
+
+  <div style="display:flex;gap:16px;margin:8px 0">
+    <button id="photo" aria-label="Photo">Photo</button>
+    <button id="video" aria-label="Video">Video</button>
+  </div>
+
+  <!-- The hidden input CDP's DOM.setFileInputFiles assigns to. Selector on the
+       live site: input[type="file"][accept*="image" i] -->
+  <input id="file" type="file" accept="image/*" style="display:none">
+
+  <div id="media"></div>
+
+  <button id="post" disabled style="float:right;background:#1877f2;color:#fff;
+          padding:8px 20px;border-radius:20px">Post</button>
+</div>
+
+<pre id="posts"></pre>
+
+<script>
+const text = document.getElementById("text");
+const post = document.getElementById("post");
+const file = document.getElementById("file");
+const broken = new URLSearchParams(location.search).get("broken") === "1";
+
+text.addEventListener("input", () => {
+  post.disabled = !text.value.trim();
+});
+
+file.addEventListener("change", () => {
+  if (broken) {
+    // The real failure: the file reached the input, the composer re-rendered,
+    // and no thumbnail appeared. The page swallows it.
+    return;
+  }
+  const url = URL.createObjectURL(file.files[0]);
+  setTimeout(() => {
+    const div = document.createElement("div");
+    div.setAttribute("data-testid", "swipeable-area-media-viewer");
+    const img = document.createElement("img");
+    img.src = url;
+    img.width = 96;
+    img.height = 96;
+    div.appendChild(img);
+    document.getElementById("media").appendChild(div);
+  }, 400);
+});
+
+post.addEventListener("click", () => {
+  const art = document.createElement("article");
+  art.setAttribute("data-post", "true");
+  art.textContent = text.value;
+  document.getElementById("feed").appendChild(art);
+  document.getElementById("posts").textContent =
+    "https://facebook.com/fixture/posts/" + Math.floor(Math.random() * 1e9);
+});
+</script>
+</body>
+</html>

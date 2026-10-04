@@ -1,0 +1,59 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>NEXUS DOM FIXTURE: LinkedIn composer</title>
+</head>
+<body style="font-family:Arial;margin:24px;background:#f3f2ef;color:#000">
+<h2>Fixture: LinkedIn composer</h2>
+<p>Reproduces LinkedIn's two-stage publish: the footer offers <strong>Next</strong>
+first (the follow-and-recommend step), and only after that does the real
+<strong>Post</strong> button appear. A finder that does not handle the
+transition never publishes.</p>
+
+<div id="feed"></div>
+
+<div id="composer" style="background:#fff;border:1px solid #e0e0e0;padding:12px;width:520px">
+  <textarea id="text" rows="4" style="width:100%;border:none;outline:none"
+            placeholder="Start a post"></textarea>
+
+  <div id="footer" style="margin-top:8px">
+    <button id="next" disabled style="background:#0a66c4;color:#fff;padding:8px 24px;
+            border-radius:4px">Next</button>
+  </div>
+</div>
+
+<pre id="posts"></pre>
+
+<script>
+const text = document.getElementById("text");
+const next = document.getElementById("next");
+
+text.addEventListener("input", () => {
+  next.disabled = !text.value.trim();
+});
+
+next.addEventListener("click", () => {
+  // The Next step is done; the footer now carries the real publish control.
+  const post = document.createElement("button");
+  post.id = "post";
+  post.textContent = "Post";
+  post.style.cssText = "background:#0a66c4;color:#fff;padding:8px 24px;"
+    + "border-radius:4px";
+  next.parentNode.replaceChild(post, next);
+  post.focus();
+});
+
+document.addEventListener("click", (e) => {
+  if (e.target && e.target.id === "post") {
+    const art = document.createElement("article");
+    art.setAttribute("data-post", "true");
+    art.textContent = text.value;
+    document.getElementById("feed").appendChild(art);
+    document.getElementById("posts").textContent =
+      "https://linkedin.com/fixture/posts/" + Math.floor(Math.random() * 1e9);
+  }
+}, true);
+</script>
+</body>
+</html>
