@@ -655,7 +655,7 @@ def test_control_file_has_no_dead_sections():
 
     cfg = json.loads(
         (Path(__file__).resolve().parents[1] / "nexus_control.json")
-        .read_text(encoding="utf-8")
+        .read_text(encoding="utf-8-sig")
     )
     real = {k: v for k, v in cfg.items() if not k.startswith("_")}
     # `policy` joined this list when core/policy.py was wired into

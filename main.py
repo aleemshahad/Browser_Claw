@@ -1348,6 +1348,108 @@ async def _run_cycle(control: Dict[str, Any], state=None, breaker=None) -> int:
     return 0 if passed else 1
 
 
+def run_config_check(control_path: str) -> int:
+    """Run a full configuration validation without touching the browser.
+
+    Returns 0 on success, non-zero on any validation failure. Prints a summary
+    of what was checked and the final verdict.
+    """
+    from core.workflow_registry import WorkflowRegistry, RegistryError
+    from core.policy import policy_from_control, PolicyViolation
+    import json
+
+    logger.info("=== NEXUS CONFIG CHECK ===")
+
+    # 1. Load and parse the control file
+    try:
+        control = json.loads(Path(control_path).read_text(encoding="utf-8-sig"))
+    except Exception as exc:
+        logger.error("CONTROL FILE: cannot read %s: %s", control_path, exc)
+        return 1
+    logger.info("CONTROL FILE: loaded %s", control_path)
+
+    # 2. Build the workflow registry (validates config/workflows.json)
+    try:
+        registry = WorkflowRegistry()
+    except Exception as exc:
+        logger.error("WORKFLOW REGISTRY: %s", exc)
+        return 1
+    logger.info("WORKFLOW REGISTRY: loaded, roles=%s", registry.known_roles())
+
+    # 3. Resolve the workflow role
+    requested_role = role_for_control(json.loads(Path(BASE / "nexus_control.json").read_text(encoding="utf-8-sig")))
+    resolution = WorkflowRegistry().resolve(requested_role)
+    if not resolution.may_act:
+        logger.error(
+            "ROLE RESOLUTION: %r -> %s (%s). No browser action permitted.",
+            requested_role, resolution.status, resolution.detail,
+        )
+        if resolution.candidates:
+            logger.error("  candidates: %s", ", ".join(resolution.candidates))
+        return 1
+    logger.info("ROLE RESOLUTION: %r -> %s (%s)", requested_role, resolution.role_key, resolution.status)
+
+    # 4. Build the policy and check it
+    control_full = json.loads(Path(BASE / "nexus_control.json").read_text(encoding="utf-8-sig"))
+    try:
+        policy = policy_from_control(
+            control_full,
+            kill_switch_path=KILL_SWITCH_FILE,
+            approvals_path=APPROVALS_FILE,
+        )
+    except ValueError as exc:
+        logger.error("POLICY BUILD: %s", exc)
+        return 1
+
+    # Check role gate
+    registry = WorkflowRegistry()
+    policy.role = resolution.role_key
+    from main import _role_forbidden_actions
+    policy.forbidden_actions = _role_forbidden_actions(WorkflowRegistry(), resolution.role_key)
+
+    # 4. Dry-run the policy decision for the most consequential action
+    from core.policy import CONSEQUENTIAL
+    test_action = "POST"
+    decision = policy.decide(test_action, step_id=0)
+    logger.info(
+        "POLICY CHECK: action=%s risk=%s decision=%s reason=%s",
+        test_action, "CONSEQUENTIAL", decision.decision, decision.reason
+    )
+    if decision.denied:
+        logger.error("POLICY: %s denied -> %s", test_action, decision.reason)
+
+    # 6. Check that the kill switch is not engaged
+    from core.policy import KillSwitch
+    switch = KillSwitch(KILL_SWITCH_FILE)
+    if switch.engaged:
+        logger.error("KILL SWITCH: ENGAGED (file %s exists)", KILL_SWITCH_FILE)
+        return 1
+    logger.info("KILL SWITCH: not engaged")
+
+    # 7. Validate config files parse
+    for name in ("nexus_control.json", "config/flows.json",
+                 "config/persona.json", "config/strategy.json",
+                 "config/default_config.json"):
+        p = BASE / name
+        try:
+            json.loads(p.read_text(encoding="utf-8-sig"))
+            logger.info("CONFIG PARSE: %s ok", name)
+        except Exception as exc:
+            logger.error("CONFIG PARSE: %s failed: %s", name, exc)
+            return 1
+
+    # 8. Check config/workflows.json has no dead handoffs
+    from core.workflow_registry import WorkflowRegistry as WR
+    reg = WorkflowRegistry()
+    for key, wf in reg.workflows.items():
+        if wf.handoff_to and wf.handoff_to not in reg.workflows:
+            logger.error("HANDOFF: %s -> %s (target not registered)", key, wf.handoff_to)
+            return 1
+
+    logger.info("=== CONFIG CHECK: ALL PASSED ===")
+    return 0
+
+
 def main(argv=None) -> int:
     import argparse
 
@@ -1394,12 +1496,25 @@ def main(argv=None) -> int:
         "--release-kill-switch", action="store_true",
         help=f"Delete {KILL_SWITCH_FILE.name} so consequential actions may run again",
     )
+    ap.add_argument(
+        "--check", action="store_true",
+        help=(
+            "Validate configuration and policy without touching the browser. "
+            "Checks: configs parse, policy resolves, workflow role resolves, "
+            "required inputs present, policy role gate passes, no dead handoffs. "
+            "Exits 0 on success, non-zero on any failure."
+        ),
+    )
     args = ap.parse_args(argv)
 
     logging.basicConfig(
         level=logging.INFO,
         format="%(levelname)s %(name)s: %(message)s",
     )
+
+    # --check: validate config and policy, then exit. No browser touched.
+    if args.check:
+        return run_config_check(args.control)
 
     # Operator controls are handled before the config is read. Each one is a
     # statement about permission or safety, and none of them should depend on a

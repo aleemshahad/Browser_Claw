@@ -91,6 +91,9 @@ save goes back to the same file the runtime already reads.
 # pytest suite (skips the real-browser DOM tests automatically when Chrome is down)
 python -m pytest tests/ -q
 
+# Config validation (no browser needed)
+python main.py --check
+
 # The real-browser DOM tier: production CDPEngine + semantic_finder +
 # BanditSupervisor driving local HTML fixtures (tests/fixtures/) in a live Chrome.
 # No mock below the DOM. Skips, never fails, when 127.0.0.1:9222 is unreachable.
