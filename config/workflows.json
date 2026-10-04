@@ -1,0 +1,251 @@
+{
+  "_comment": "Declarative role/workflow registry. Loaded and validated by core/workflow_registry.py. This is where a role becomes a bounded procedure: the ordered stages it walks, the actions it may take, the sources it may read, and the criteria that must hold before it may report done. A role not named here cannot drive a browser -- resolution returns UNSUPPORTED, not a default. The 'aliases' block maps the free-text role strings the persona/strategy files carry to a registry key, so a descriptive title resolves to a real workflow instead of being invented on the fly.",
+
+  "default_workflow_role": "social_media_manager",
+
+  "aliases": {
+    "growth & automation lead": "growth_manager",
+    "growth & automation lead for nexus automation": "growth_manager",
+    "authoritative": "social_media_manager",
+    "social media manager": "social_media_manager",
+    "social_media_manager": "social_media_manager",
+    "lead hunter": "lead_hunter",
+    "lead researcher": "lead_hunter",
+    "lead_generation_specialist": "lead_hunter",
+    "seo specialist": "growth_manager",
+    "data researcher": "lead_hunter"
+  },
+
+  "workflows": {
+    "social_media_manager": {
+      "workflow_id": "social_media_publish",
+      "role_key": "social_media_manager",
+      "description": "Prepare content, execute it on approved platforms, verify the result, and report it. This is the only workflow that may publish, and even here publishing is a gated, verified action -- not a click.",
+      "required_inputs": ["platform", "brief", "tone"],
+      "optional_inputs": ["schedule", "hashtags", "cta", "artwork"],
+      "stages": [
+        "SETUP", "READY", "PLANNED", "DRAFTED", "APPROVAL_PENDING",
+        "EXECUTING", "VERIFYING", "COMPLETED"
+      ],
+      "permitted_actions": [
+        "OBSERVE", "TYPE", "SCROLL", "NAVIGATE", "ATTACH_BANNER",
+        "POST", "POST_COMMENT", "CAPTURE_POST_URL", "VERIFY"
+      ],
+      "forbidden_actions": ["ACCOUNT_CHANGE", "DELETE"],
+      "capabilities": ["publish", "verify", "draft", "report"],
+      "connectors": ["facebook", "x", "linkedin"],
+      "output_schema": {
+        "post_url": "string",
+        "first_comment_url": "string",
+        "evidence": "list[string]",
+        "final_status": "string"
+      },
+      "evidence_requirements": [
+        "post_permalink_captured",
+        "first_comment_read_back",
+        "post_visible_in_feed"
+      ],
+      "limits": {
+        "max_posts_per_run": 1,
+        "max_comments_per_run": 1,
+        "max_retries_per_action": 2
+      },
+      "retry_policy": {
+        "retry_on": ["transient"],
+        "never_retry": ["POST", "POST_COMMENT"],
+        "verify_before_retry": true
+      },
+      "approval_required_for": ["POST", "POST_COMMENT"],
+      "success_criteria": [
+        "post verified on platform, not merely clicked",
+        "first comment verified by read-back",
+        "permalink and evidence recorded"
+      ],
+      "failure_conditions": [
+        "composer never reached after rebuild",
+        "publish button absent"
+      ],
+      "pause_conditions": [
+        "approval required and no approver",
+        "ambiguous target after a platform change"
+      ],
+      "handoff_conditions": [
+        "a verified result is ready to feed a KPI review"
+      ],
+      "handoff_to": "growth_manager"
+    },
+
+    "growth_manager": {
+      "workflow_id": "growth_strategy",
+      "role_key": "growth_manager",
+      "description": "Strategy and measurement. Collect the goal and evidence, form a hypothesis and an experiment, hand a structured brief to the execution role, review results against the agreed KPI, and recommend the next step. It must not publish and must not change accounts; that is the execution role's job, and the two must stay separate.",
+      "required_inputs": ["business_goal", "target_audience", "timeframe"],
+      "optional_inputs": ["channels", "metrics", "baseline"],
+      "stages": [
+        "SETUP", "READY", "PLANNED", "APPROVAL_PENDING", "VERIFYING", "COMPLETED"
+      ],
+      "permitted_actions": [
+        "OBSERVE", "ANALYZE", "DRAFT_BRIEF", "REVIEW_METRICS", "REPORT"
+      ],
+      "forbidden_actions": [
+        "POST", "POST_COMMENT", "PUBLISH", "SCHEDULE", "ACCOUNT_CHANGE",
+        "DELETE", "TYPE"
+      ],
+      "capabilities": ["analyze", "brief", "report", "measure"],
+      "connectors": [],
+      "output_schema": {
+        "brief": "object",
+        "hypothesis": "string",
+        "expected_result": "string",
+        "success_metric": "string",
+        "recommendation": "string"
+      },
+      "evidence_requirements": [
+        "goal_and_audience_recorded",
+        "hypothesis_and_metric_defined",
+        "result_compared_to_agreed_kpi"
+      ],
+      "limits": {
+        "max_briefs_per_run": 1,
+        "max_retries_per_action": 1
+      },
+      "retry_policy": {
+        "retry_on": ["transient"],
+        "never_retry": ["DRAFT_BRIEF"],
+        "verify_before_retry": false
+      },
+      "approval_required_for": [],
+      "success_criteria": [
+        "brief carried goal, KPI, audience, platform, and approval needs",
+        "result reviewed against the agreed KPI, not against hope"
+      ],
+      "failure_conditions": [
+        "no measurable KPI agreed up front",
+        "target audience too vague to act on"
+      ],
+      "pause_conditions": [
+        "KPI missing or undefined",
+        "evidence contradicts the hypothesis"
+      ],
+      "handoff_conditions": [
+        "a ready brief for the execution role",
+        "a verified execution result to review"
+      ],
+      "handoff_to": "social_media_manager"
+    },
+
+    "lead_hunter": {
+      "workflow_id": "lead_research",
+      "role_key": "lead_hunter",
+      "description": "Collect and structure lead data from approved sources only. Collection is not outreach: nothing in this workflow contacts a person. Each record carries its provenance and verification status, and dedup plus record limits are enforced before export.",
+      "required_inputs": ["target_profile", "source", "output_format"],
+      "optional_inputs": ["record_limit", "required_fields", "geography"],
+      "stages": [
+        "SETUP", "READY", "PLANNED", "EXECUTING", "VERIFYING", "COMPLETED"
+      ],
+      "permitted_actions": [
+        "COLLECT", "NORMALIZE", "DEDUPLICATE", "VALIDATE", "EXPORT"
+      ],
+      "forbidden_actions": [
+        "EMAIL", "MESSAGE", "CONTACT", "POST", "PUBLISH",
+        "BYPASS_LOGIN", "BYPASS_CAPTCHA", "SCRAPE_PAYWALL"
+      ],
+      "capabilities": ["collect", "normalize", "export"],
+      "connectors": ["approved_directory"],
+      "output_schema": {
+        "records": "list[LeadRecord]",
+        "counts": "object",
+        "export_path": "string"
+      },
+      "evidence_requirements": [
+        "every_field_has_provenance",
+        "dedup_key_recorded",
+        "export_counts_match_records"
+      ],
+      "limits": {
+        "max_records": 50,
+        "max_sources_per_run": 1,
+        "max_retries_per_action": 1
+      },
+      "retry_policy": {
+        "retry_on": ["transient"],
+        "never_retry": ["COLLECT"],
+        "verify_before_retry": true
+      },
+      "approval_required_for": ["EXPORT"],
+      "success_criteria": [
+        "records collected only from allowlisted sources",
+        "dedup and limits applied before export",
+        "outreach NOT performed or implied"
+      ],
+      "failure_conditions": [
+        "source not on the allowlist",
+        "record limit exceeded without a cap"
+      ],
+      "pause_conditions": [
+        "sensitive field requested without explicit authorisation",
+        "source access restriction encountered"
+      ],
+      "handoff_conditions": [
+        "a clean, deduplicated export for a separate, authorised outreach step"
+      ],
+      "handoff_to": "outreach"
+    },
+
+    "outreach": {
+      "workflow_id": "lead_outreach",
+      "role_key": "outreach",
+      "description": "Contact a set of explicitly authorised leads. This is a distinct workflow from collection on purpose: collecting a lead (lead_hunter) never grants the right to contact them. Every message here is consequential and approval-gated, and only verified, deduplicated records from an approved source may be contacted.",
+      "required_inputs": ["lead_export", "message_brief", "authorisation"],
+      "optional_inputs": ["per_lead_note", "frequency_cap"],
+      "stages": [
+        "SETUP", "READY", "PLANNED", "APPROVAL_PENDING", "EXECUTING",
+        "VERIFYING", "COMPLETED"
+      ],
+      "permitted_actions": [
+        "OBSERVE", "CONTACT_LEAD", "RECORD_RESPONSE"
+      ],
+      "forbidden_actions": [
+        "COLLECT", "SCRAPE", "POST", "PUBLISH", "ACCOUNT_CHANGE",
+        "BYPASS_LOGIN", "BYPASS_CAPTCHA"
+      ],
+      "capabilities": ["contact", "verify"],
+      "connectors": ["lead_export"],
+      "output_schema": {
+        "contacted": "list[LeadRecord]",
+        "responses": "list[string]",
+        "evidence": "list[string]"
+      },
+      "evidence_requirements": [
+        "every_contacted_lead_was_verified_and_deduplicated",
+        "authorisation_on_record",
+        "response_read_back"
+      ],
+      "limits": {
+        "max_contacts_per_run": 5,
+        "max_retries_per_action": 1
+      },
+      "retry_policy": {
+        "retry_on": ["transient"],
+        "never_retry": ["CONTACT_LEAD"],
+        "verify_before_retry": true
+      },
+      "approval_required_for": ["CONTACT_LEAD"],
+      "success_criteria": [
+        "only verified, deduplicated, authorised leads contacted",
+        "each contact read back, not assumed"
+      ],
+      "failure_conditions": [
+        "lead not verified or still a duplicate",
+        "no authorisation on record"
+      ],
+      "pause_conditions": [
+        "outreach authorisation missing or ambiguous"
+      ],
+      "handoff_conditions": [
+        "responses that feed the next KPI review"
+      ],
+      "handoff_to": "growth_manager"
+    }
+  }
+}

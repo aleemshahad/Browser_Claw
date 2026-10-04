@@ -247,6 +247,12 @@ class Policy:
     require_approval_for: Tuple[str, ...] = (CONSEQUENTIAL,)
     max_consequential_per_run: int = 3
     role: str = ""
+    # The role's forbidden action set, resolved by the workflow registry. A
+    # blocklist on purpose: it never accidentally bars observation or reversible
+    # work, and it is what keeps a strategy role (no publish capability) from
+    # publishing even when every other switch is open. None means "no role
+    # constraint", which is what keeps pre-role callers behaving.
+    forbidden_actions: Optional[frozenset] = None
     kill_switch: Optional[KillSwitch] = None
     approvals_path: Optional[Path] = None
     # Consulted for every decision so one run produces one audit trail.
@@ -301,6 +307,14 @@ class Policy:
         if self.kill_switch is not None and self.kill_switch.engaged:
             return verdict(DENY, REASON_KILL_SWITCH,
                            "operator stop file is present")
+
+        # A role's blocklist outranks the global switches. The kill switch says
+        # "stop everything", the role says "stop *these*". Both must hold, and
+        # the role is what lets a strategy role run observation while a publish
+        # stays barred even when allow_publish is on.
+        if self.forbidden_actions and name in self.forbidden_actions:
+            return verdict(DENY, REASON_ROLE_FORBIDS,
+                           f"role {self.role or '(unset)'} forbids {name}")
 
         if risk == READ_ONLY:
             return verdict(ALLOW, "read_only")

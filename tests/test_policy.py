@@ -446,3 +446,44 @@ def test_summarise_reports_the_resolved_policy():
     assert s["dry_run"] is False
     assert s["kill_switch_engaged"] is False
     assert s["consequential_executed"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Role blocklist: the constraint that a strategy role cannot publish even when
+# every global switch is open
+# ---------------------------------------------------------------------------
+
+def test_role_blocklist_outweighs_open_global_switches():
+    """A role that forbids POST cannot publish, even with allow_publish=True.
+
+    This is the separation the spec demands between a strategy role and an
+    execution role. Without it, granting 'publish' live would let growth
+    manager send content, and the only thing standing in the way would be a
+    human remembering which role was active.
+    """
+    p = Policy(dry_run=False, allow_live_actions=True, allow_publish=True,
+               require_approval_for=(),
+               role="growth_manager",
+               forbidden_actions=frozenset({"POST", "POST_COMMENT"}))
+    assert p.decide("POST", step_id=4).denied
+    assert p.decide("POST_COMMENT", step_id=5).denied
+    # Observation still flows, so the role can analyse without being stuck.
+    assert p.decide("WAIT_UNTIL").allowed
+
+
+def test_role_blocklist_does_not_constrain_an_unconstrained_role():
+    """A role with an empty blocklist behaves exactly like pre-role policy."""
+    p = Policy(dry_run=False, allow_live_actions=True, allow_publish=True,
+               require_approval_for=(),
+               role="social_media_manager",
+               forbidden_actions=frozenset())
+    assert p.decide("POST", step_id=4).allowed
+
+
+def test_no_blocklist_means_no_role_constraint():
+    """`forbidden_actions=None` is the pre-role behaviour, kept working."""
+    p = Policy(dry_run=False, allow_live_actions=True, allow_publish=True,
+               require_approval_for=())
+    assert p.forbidden_actions is None
+    assert p.decide("POST", step_id=4).allowed
+

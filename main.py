@@ -881,19 +881,52 @@ def _record_image_artifact(state, path: str, source: str = "") -> bool:
 
 
 def role_for_control(control: Dict[str, Any]) -> str:
-    """Return the operator-facing role label recorded on this run.
+    """Return the workflow role key that governs this run.
 
-    Prefers an explicit `policy.role`, because that is the field a policy
-    decision is actually made about, and falls back to the persona/strategy
-    identity used for task audit. Kept as a label only: it carries no authority
-    on its own. What a role may do is decided by workflow definitions, not by
-    the spelling of its name, so an unrecognised role cannot widen access.
+    This is a *workflow* role, not a persona label. An explicit `policy.role`
+    wins because that is the field a policy decision is made about. When it is
+    absent we fall back to the registry's default workflow role, NOT to the
+    persona's descriptive string: a persona title like "Growth & Automation
+    Lead" would resolve to the strategy role and quietly forbid the very
+    publishing this loop exists to do. The persona string stays an audit label
+    only; it carries no authority over what the run may act on.
     """
     explicit = ((control.get("policy") or {}).get("role") or "").strip()
     if explicit:
         return explicit
-    role, _ = load_role_identity()
-    return role
+    try:
+        from core.workflow_registry import WorkflowRegistry
+
+        return WorkflowRegistry().default_role
+    except Exception:
+        return "social_media_manager"
+
+
+# Role-level action names (registry vocabulary) translated to executor action
+# names (policy vocabulary) where they name the same real-world effect. A role
+# that forbids "PUBLISH" must block the executor's "POST"; the two spellings
+# otherwise never meet and the blocklist silently does nothing.
+_ROLE_ACTION_SYNONYMS = {
+    "PUBLISH": "POST",
+    "SCHEDULE": "POST",
+}
+
+
+def _role_forbidden_actions(registry, role_key: str) -> frozenset:
+    """The executor actions this role is barred from, translated to policy names.
+
+    Only registry names that map to a real executor action matter here; names
+    like CONTACT_LEAD or COLLECT belong to other workflows and never appear in
+    a publish contract, so they pass through harmlessly.
+    """
+    wf = registry.workflow_for(role_key)
+    if wf is None:
+        return frozenset()
+    names = set()
+    for action in wf.forbidden_actions:
+        upper = action.strip().upper()
+        names.add(_ROLE_ACTION_SYNONYMS.get(upper, upper))
+    return frozenset(names)
 
 
 def load_role_identity() -> tuple:
@@ -1046,7 +1079,39 @@ async def _run_cycle(control: Dict[str, Any], state=None, breaker=None) -> int:
     except ValueError as exc:
         logger.error("STAGE 0: %s", exc)
         return 1
-    policy.role = role_for_control(control)
+    # Resolve the workflow role before any browser work, and refuse to act for a
+    # role the registry does not know. This is the "unknown or ambiguous roles
+    # must not execute browser actions automatically" rule, enforced at the
+    # point where it matters. A resolved role also contributes its blocklist to
+    # the policy, which is what keeps a strategy role from publishing even with
+    # every global switch open.
+    try:
+        from core.workflow_registry import WorkflowRegistry, RegistryError
+
+        registry = WorkflowRegistry()
+    except RegistryError as exc:
+        logger.error("STAGE 0: workflow registry unavailable: %s", exc)
+        logger.error("No browser action will be taken until config/workflows.json "
+                     "loads. Fix the file, then restart.")
+        return 2
+
+    requested_role = role_for_control(control)
+    resolution = registry.resolve(requested_role)
+    if not resolution.may_act:
+        logger.error(
+            "STAGE 0: role %r is %s (%s). No browser action will be taken. "
+            "Register it in config/workflows.json or set policy.role to a known "
+            "role.",
+            requested_role, resolution.status, resolution.detail,
+        )
+        if resolution.status == "AMBIGUOUS" and resolution.candidates:
+            logger.error("  candidates: %s", ", ".join(resolution.candidates))
+        return 2
+
+    policy.role = resolution.role_key
+    policy.forbidden_actions = _role_forbidden_actions(registry, resolution.role_key)
+    logger.info("STAGE 0: workflow role %r resolved to %s", requested_role,
+                resolution.role_key)
     logger.info("STAGE 0: policy %s", summarise(policy))
     if policy.kill_switch is not None and policy.kill_switch.engaged:
         logger.error(
