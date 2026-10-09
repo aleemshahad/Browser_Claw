@@ -104,6 +104,9 @@ python main.py --check
 # Policy + enforcement tier (pure logic, always runs):
 python -m pytest tests/test_policy.py tests/test_policy_enforcement.py -v
 
+# Local exploration tier (zero-LLM UI element resolution):
+python -m pytest tests/test_local_explorer.py -v
+
 # Control Panel suite (config store, real HTTP, host/origin guard)
 python -m pytest tests/test_control_panel.py -v
 
@@ -168,12 +171,33 @@ run_panel.py (Control Panel launcher, no arguments)
 ## Browser Automation
 
 - **CDP over WebSocket is the only browser engine**. `browser/cdp_engine.py` is what `main.py` and `bridge/gemini_session.py` actually use. `workers/selenium_worker.py` and `browser/chrome_manager.py` are the legacy Selenium path: nothing in the v09 publish path imports them, so an edit there has no effect on a real cycle. Do not add new work to them, and do not introduce Playwright.
-- **v09 CDP path**: `main.py` and `bridge/gemini_session.py` use the native `browser/cdp_engine.py` WebSocket client on port `9222`; `core/semantic_finder.py` resolves browser intents and `core/doctor.py` provides screenshot-guided Gemini recovery.
+- **v09 CDP path**: `main.py` and `bridge/gemini_session.py` use the native `browser/cdp_engine.py` WebSocket client on port `9222`; `core/semantic_finder.py` resolves browser intents.
+- **Local exploration (zero-LLM UI resolution)**: `core/knowledge/local_explorer.py` provides deterministic element resolution via direct DOM queries, largest-viewport-bbox ranking, real CDP mouse clicks, and anchor caching to `config/ui_anchors_cache.json`. No LLM is ever consulted for UI troubleshooting.
 - `ChromeManager` is a singleton: tries attach-first on port 9222, then auto-launch with the configured profile.
 - `ChromeManager._launch_with_options()` uses `Service()` which auto-discovers chromedriver via `selenium-manager`. It does NOT use `webdriver-manager` (was removed because it hung on network downloads).
 - `SeleniumWorker` provides real observation (URL, title, readyState, text, elements, aria, stale detection, screenshots), action execution, evidence capture, and honest verification.
 - Five recovery actions: `WAIT`, `SEARCH_TEXT`, `SEARCH_ARIA`, `SCROLL`, `REFIND_ELEMENT`.
 - Verification is strict: a printed action is not success unless the page confirms the goal was met. States: `COMPLETED`, `FAILED`, `BLOCKED`, `NOT_VERIFIED`, `SIMULATED`.
+
+### Local Exploration Architecture (RULE 1-3)
+
+The execution engine operates 100% locally on UI tasks:
+
+1. **RULE 1: Gemini for text content only**. The LLM is used only for caption/CTA/banner generation (`bridge/gemini_session.py`). UI troubleshooting, DOM selectors, element finding, and error debugging NEVER call an LLM. The legacy `core/doctor.py` (screenshot-guided Gemini rescue) has been removed.
+
+2. **RULE 2: Local heuristic intents (offline data)**. `core/knowledge/platform_signatures.py` holds the universal locator table:
+   - Text boxes: `[role="textbox"]`, `[contenteditable="true"]`, `textarea`
+   - Post buttons: keyword matches "Post", "Publish", "Tweet", "Share"
+   - Disqualified labels prevent clicking "Schedule post" or overflow menus.
+
+3. **RULE 3: Deterministic exploration**. When a step fails after retries:
+   1. Query DOM via JS for interactive elements matching the intent.
+   2. Rank candidates by viewport area (largest first), require hittability.
+   3. Click via real CDP mouse events (fallback to JS click).
+   4. On success: append working selector to `config/ui_anchors_cache.json`.
+   5. On failure: log `[LOCAL_SKIP: Element not ready]` and back off 15s.
+
+   The local rescue replaces the legacy Doctor/Gemini path in `agent/bandit_supervisor.py` (`_local_rescue`). WAIT_UNTIL timeouts capture an x-ray for human evidence but diagnose locally (login wall, modal, composer state) without LLM consultation.
 
 ### V09 Publishing Guarantees
 
@@ -191,7 +215,7 @@ config and no tuned sleeps anywhere in the flow.
   instant it holds, so a fast page costs one probe and a slow one still fits
   inside its ceiling. This single primitive replaces every `sleep N` guess.
 - A `WAIT_UNTIL` is never retried. A timeout is a diagnosis, not a hiccup, and
-  on expiry it captures an x-ray and asks Gemini what is actually on screen.
+  on expiry it captures an x-ray and performs local DOM diagnosis (no LLM).
 - `core/intents.py` rejects any selector, locator, or inline JS found in a flow,
   so the architecture cannot silently regress to hand-tuned selectors.
 - A flow containing `SUBMIT_POST` must also wait for `POST_MOUNTED`; otherwise a

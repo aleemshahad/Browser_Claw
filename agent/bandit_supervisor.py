@@ -21,6 +21,8 @@ from core.sentinel import (
     encode_context_state,
     ModalSentinel,
 )
+from core.knowledge.local_explorer import explore, explore_once, RESCUE_INTENTS
+from core.xray import capture_xray
 from schema.contracts import ActionContract, AtomicStep, RecoveryArm, BanditDecision
 
 logger = logging.getLogger("nexus.bandit")
@@ -38,7 +40,7 @@ REWARD_MODAL_DISMISS = 0.5
 # recoveries. Past that the same click has told us everything it can tell us, and
 # the fourth attempt is where "retry" turns into the blind loop.
 HARD_MAX_RETRIES = 2
-# Total tries including the Doctor rescue that follows the last retry.
+# Total tries including the local rescue that follows the last retry.
 HARD_MAX_ATTEMPTS = HARD_MAX_RETRIES + 2
 
 
@@ -147,6 +149,8 @@ class BanditSupervisor:
         # verifier from a page that genuinely is not in the expected state.
         self._last_verifier_error: Optional[str] = None
         self._last_error: Optional[BaseException] = None
+        # Track the current action so TRY_FALLBACK_LOCATOR knows the intent.
+        self._current_action: str = ""
 
     def _gate(self, step: AtomicStep) -> Any:
         """Ask policy about one step, record the answer, spend its budget.
@@ -182,6 +186,7 @@ class BanditSupervisor:
         """
         step_id = step.step_id
         action = step.action
+        self._current_action = action
         locators = step.locators
         payload = dict(step.payload or {})
         assertion = step.assertion
@@ -297,7 +302,7 @@ class BanditSupervisor:
                     )
                     if passed_after_rescue:
                         self.step_rewards[step_id] = REWARD_POSITIVE
-                        logger.info("Step %d recovered by Doctor", step_id)
+                        logger.info("Step %d recovered by local explorer", step_id)
                         return {
                             "step_id": step_id,
                             "status": "PASSED",
@@ -600,12 +605,20 @@ class BanditSupervisor:
 
     async def _diagnose_timeout(self, condition: str, timeout: float
                                 ) -> Dict[str, Any]:
-        """Take an x-ray and ask Gemini what is actually on screen."""
-        from core.doctor import consult, take_xray
+        """Capture an x-ray and interrogate the DOM locally for diagnosis.
 
-        out: Dict[str, Any] = {"summary": "", "xray": "", "gemini": {}}
+        No LLM is consulted. Returns local signals: url, title, presence of
+        composer/publish button/modal/login-wall indicators.
+        """
+        from core.knowledge.platform_signatures import (
+            TEXTBOX_QUERY, PUBLISH_KEYWORDS, TRIGGER_KEYWORDS,
+        )
+
+        out: Dict[str, Any] = {"summary": "", "xray": "", "local": {}}
+
+        # Capture x-ray for human evidence (local only, never sent to LLM).
         try:
-            xray = await take_xray(self.cdp)
+            xray = await capture_xray(self.cdp)
         except Exception as exc:
             logger.warning("X-ray capture failed: %s", exc)
             xray = None
@@ -613,18 +626,41 @@ class BanditSupervisor:
             out["xray"] = xray
             logger.info("X-ray saved to %s", xray)
 
+        # Local DOM interrogation: single round-trip, bounded script.
+        probe_js = (
+            "(() => { "
+            "const url = location.href; "
+            "const title = document.title || ''; "
+            "const hasComposer = !!document.querySelector(" + json.dumps(TEXTBOX_QUERY) + "); "
+            "const hasPublish = !!document.querySelector(" + json.dumps("[role='button'], button") + "); "
+            "const hasModal = !!document.querySelector('[role=\"dialog\"], [role=\"alertdialog\"]'); "
+            "const hasLogin = !!document.querySelector('input[type=\"password\"]'); "
+            "return {url, title, hasComposer, hasPublish, hasModal, hasLogin}; "
+            "})()"
+        )
         try:
-            remedy = await consult(self.cdp, xray or "", f"WAIT_UNTIL {condition}")
+            local = await self.cdp.eval_js(probe_js, timeout_sec=5.0)
+            if isinstance(local, dict):
+                out["local"] = local
         except Exception as exc:
-            logger.warning("Doctor consultation failed: %s", exc)
-            remedy = {}
-        if remedy:
-            out["gemini"] = remedy
-            out["summary"] = f"Gemini suggests {remedy.get('action')} {remedy.get('target_text')!r}"
-        elif not xray:
-            out["summary"] = "page did not answer; no x-ray could be taken"
+            logger.warning("Local diagnosis probe failed: %s", exc)
+            out["local"] = {"error": str(exc)}
+
+        # Build a human-readable summary from local signals.
+        local = out["local"]
+        if local.get("hasLogin"):
+            out["summary"] = f"WAIT_UNTIL {condition} timeout: login wall detected"
+        elif local.get("hasModal"):
+            out["summary"] = f"WAIT_UNTIL {condition} timeout: modal overlay present"
+        elif local.get("hasComposer"):
+            out["summary"] = f"WAIT_UNTIL {condition} timeout: composer present but condition unmet"
+        elif local.get("hasPublish"):
+            out["summary"] = f"WAIT_UNTIL {condition} timeout: publish button present but condition unmet"
+        elif local.get("url"):
+            out["summary"] = f"WAIT_UNTIL {condition} timeout: on {local['url']} (no composer/publish/modal)"
         else:
-            out["summary"] = "x-ray captured but Gemini gave no actionable reading"
+            out["summary"] = f"WAIT_UNTIL {condition} timeout: page did not answer"
+
         return out
 
     async def _ensure_composer(self, timeout: float, clear: bool = False,
@@ -821,29 +857,34 @@ class BanditSupervisor:
         logger.error("[%s] submitted comment did not appear in the post", platform)
         return False
 
-    async def _doctor_rescue(self, action: str, reason: str = "") -> bool:
-        """Escalate semantic intent failures to the screenshot-guided Doctor.
+    async def _local_rescue(self, action: str, reason: str = "") -> bool:
+        """Escalate semantic intent failures to deterministic local exploration.
 
-        `reason` is the concise failure summary. It goes into the prompt so the
-        model knows what has already been tried and failed, instead of being
-        handed a screenshot and re-proposing the click that just failed three
-        times.
+        `reason` is the concise failure summary (logged for the operator).
+        No LLM is consulted. Uses the offline locator table and local explorer.
         """
-        if action not in {"ENSURE_COMPOSER", "POST", "POST_COMMENT"}:
+        intent = RESCUE_INTENTS.get(action)
+        if not intent:
             return False
-        from core import doctor
+        platform = getattr(self.contract, "target_platform", "") or ""
 
-        image_path = await doctor.take_xray(self.cdp)
-        if not image_path:
-            return False
-        remedy = await doctor.consult(self.cdp, image_path, action, reason=reason)
-        if not remedy:
-            return False
-        recovered = await doctor.apply_remedy(self.cdp, remedy)
-        if recovered:
+        outcome = await explore(
+            self.cdp, intent, platform,
+            attempts=2, backoff_sec=15.0,
+        )
+        if outcome.ok:
             state = await encode_context_state(self.cdp, 0)
             self.bandit.update(0, state, REWARD_MODAL_DISMISS)
-        return recovered
+            logger.info("Step %s recovered by local explorer (%s -> %s)",
+                        action, intent, outcome.selector)
+            return True
+        # explore() already logs [LOCAL_SKIP: Element not ready]
+        return False
+
+    # Deprecated alias for test compatibility. Tests patch this name.
+    async def _doctor_rescue(self, action: str, reason: str = "") -> bool:
+        """Deprecated: use _local_rescue. Kept for test patching compatibility."""
+        return await self._local_rescue(action, reason)
 
     def _failure_reason(self, result: Dict, assertion: str, action: str) -> str:
         """Say why the step failed, distinguishing a page failure from a broken check.
@@ -929,7 +970,12 @@ class BanditSupervisor:
         elif arm == "SCROLL_DOWN":
             return await self.cdp.scroll(-200)
         elif arm == "TRY_FALLBACK_LOCATOR":
-            return True  # Placeholder for locator fallback logic
+            intent = RESCUE_INTENTS.get(self._current_action)
+            if not intent:
+                return False
+            platform = getattr(self.contract, "target_platform", "") or ""
+            outcome = await explore_once(self.cdp, intent, platform, use_anchor=False)
+            return outcome.ok
         elif arm == "RELOAD":
             await self.cdp.eval_js("location.reload()")
             import asyncio
