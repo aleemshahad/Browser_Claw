@@ -758,6 +758,7 @@ class BanditSupervisor:
         these pages is full of avatars and icons, so counting images would pass
         on a page where our own upload silently failed.
         """
+        # Platform-specific selectors (most reliable first)
         preview_selectors = (
             "div[aria-label='Photo/video preview'] img",
             "div[data-testid='swipeable-area-media-viewer'] img",
@@ -765,8 +766,15 @@ class BanditSupervisor:
             "div[aria-describedby*='local_image'] img",
             "div[data-testid='media'] img",
         )
-        deadline = asyncio.get_running_loop().time() + min(timeout, 8.0)
+        # Generic fallback: any img inside the composer dialog.
+        # Facebook, X, and LinkedIn all render the preview inside the dialog.
+        fallback_selectors = (
+            "div[role='dialog'] img",
+            "div[role='dialog'] [data-testid*='media'] img",
+        )
+        deadline = asyncio.get_running_loop().time() + min(timeout, 15.0)
         while True:
+            # Try platform-specific selectors first
             for selector in preview_selectors:
                 try:
                     if await self.cdp.eval_js(
@@ -776,7 +784,21 @@ class BanditSupervisor:
                         "return r.width > 8 && r.height > 8; })()",
                         timeout_sec=3.0,
                     ):
-                        logger.info("[%s] image preview rendered", platform)
+                        logger.info("[%s] image preview rendered (%s)", platform, selector)
+                        return True
+                except Exception:
+                    continue
+            # Generic fallback: composer dialog images
+            for selector in fallback_selectors:
+                try:
+                    if await self.cdp.eval_js(
+                        "(() => { const el = document.querySelector("
+                        + json.dumps(selector) + "); if (!el) return false; "
+                        "const r = el.getBoundingClientRect(); "
+                        "return r.width > 8 && r.height > 8; })()",
+                        timeout_sec=3.0,
+                    ):
+                        logger.info("[%s] image preview rendered (fallback: %s)", platform, selector)
                         return True
                 except Exception:
                     continue
