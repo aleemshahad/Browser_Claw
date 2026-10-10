@@ -1,0 +1,126 @@
+{
+  "facebook": {
+    "platform": "facebook",
+    "auth_status": "AUTHENTICATED",
+    "auth_method": "existing_session",
+    "anchors_mapped": true,
+    "evidence": "marker: [role=\"navigation\"] [aria-label*=\"Your profile\" i]",
+    "url": "https://web.facebook.com/",
+    "anchors": {
+      "post_box_trigger": {
+        "found": true,
+        "selector": "div > div > div > div > div[role=\"region\"][aria-label=\"Create a post\"]",
+        "label": "Create a post What's on your mind, Abdul?",
+        "source": "exact"
+      },
+      "text_input": {
+        "found": true,
+        "selector": "div[role=\"presentation\"] > div > div > div > div[role=\"textbox\"][aria-label=\"What's on your mind, Abdul?\"]",
+        "label": "",
+        "source": "exact"
+      },
+      "media_upload_btn": {
+        "found": true,
+        "selector": "div > div[role=\"region\"][aria-label=\"Create a post\"] > div > div > input",
+        "label": "",
+        "source": "exact"
+      },
+      "submit_button": {
+        "found": true,
+        "selector": "div > div > div > div > div[role=\"button\"][aria-label=\"Post\"]",
+        "label": "Post",
+        "source": "exact"
+      },
+      "group_search_input": {
+        "found": true,
+        "selector": "div > div > div > label > input[role=\"combobox\"][aria-label=\"Search Facebook\"]",
+        "label": "Search Facebook",
+        "source": "exact"
+      }
+    },
+    "audited_at": "2026-10-10T20:22:17.886486+00:00"
+  },
+  "_meta": {
+    "last_audit": "2026-10-10T20:22:17.886486+00:00",
+    "source": "core.audit",
+    "chrome": "127.0.0.1:9222"
+  },
+  "linkedin": {
+    "platform": "linkedin",
+    "auth_status": "UNKNOWN",
+    "auth_method": "none",
+    "anchors_mapped": false,
+    "evidence": "no marker, no login form",
+    "url": "https://www.linkedin.com/login/?session_redirect=https%3A%2F%2Fwww.linkedin.com%2Ffeed%2F",
+    "anchors": {},
+    "audited_at": "2026-10-10T20:04:12.753310+00:00"
+  },
+  "x": {
+    "platform": "x",
+    "auth_status": "AUTHENTICATED",
+    "auth_method": "existing_session",
+    "anchors_mapped": true,
+    "evidence": "marker: [data-testid=\"SideNav_NewTweet_Button\"]",
+    "url": "https://x.com/home",
+    "anchors": {
+      "post_box_trigger": {
+        "found": true,
+        "selector": "a[data-testid=\"SideNav_NewTweet_Button\"]",
+        "label": "Post",
+        "source": "exact"
+      },
+      "text_input": {
+        "found": true,
+        "selector": "div[data-testid=\"tweetTextarea_0\"]",
+        "label": "",
+        "source": "exact"
+      },
+      "media_upload_btn": {
+        "found": true,
+        "selector": "input[data-testid=\"fileInput\"]",
+        "label": "",
+        "source": "exact"
+      },
+      "submit_button": {
+        "found": true,
+        "selector": "button[data-testid=\"tweetButton\"]",
+        "label": "Post",
+        "source": "exact"
+      },
+      "group_search_input": {
+        "found": true,
+        "selector": "input[data-testid=\"SearchBox_Search_Input\"]",
+        "label": "Search query",
+        "source": "exact"
+      }
+    },
+    "audited_at": "2026-10-10T20:19:02.420308+00:00"
+  },
+  "reddit": {
+    "platform": "reddit",
+    "auth_status": "ANON",
+    "auth_method": "none",
+    "anchors_mapped": false,
+    "evidence": "login form: a[href*=\"/login\"]",
+    "url": "https://www.reddit.com/",
+    "anchors": {},
+    "audited_at": "2026-10-10T20:04:40.414826+00:00"
+  },
+  "medium": {
+    "platform": "medium",
+    "auth_status": "UNREACHABLE",
+    "auth_method": "none",
+    "anchors_mapped": false,
+    "evidence": "navigation failed"
+  },
+  "quora": {
+    "platform": "quora",
+    "auth_status": "ANON",
+    "auth_method": "none",
+    "anchors_mapped": false,
+    "evidence": "login form: input[name=\"email\"]",
+    "url": "https://www.quora.com/",
+    "anchors": {},
+    "audited_at": "2026-10-10T20:07:05.494351+00:00"
+  }
+}

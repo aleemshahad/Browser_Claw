@@ -107,6 +107,9 @@ python -m pytest tests/test_policy.py tests/test_policy_enforcement.py -v
 # Local exploration tier (zero-LLM UI element resolution):
 python -m pytest tests/test_local_explorer.py -v
 
+# Platform audit + cached-selector runner (hermetic; recording CDP double):
+python -m pytest tests/test_platform_audit.py -v
+
 # Control Panel suite (config store, real HTTP, host/origin guard)
 python -m pytest tests/test_control_panel.py -v
 
@@ -198,6 +201,36 @@ The execution engine operates 100% locally on UI tasks:
    5. On failure: log `[LOCAL_SKIP: Element not ready]` and back off 15s.
 
    The local rescue replaces the legacy Doctor/Gemini path in `agent/bandit_supervisor.py` (`_local_rescue`). WAIT_UNTIL timeouts capture an x-ray for human evidence but diagnose locally (login wall, modal, composer state) without LLM consultation.
+
+### Platform Audit & Cached-Selector Runner
+
+Two read-mostly entrypoints sit beside `main.py`, both driving the ONE
+existing Chrome tab on port `9222` (no Selenium, no new content tabs):
+
+- **`python -m core.audit`** (`core/audit.py`) sweeps the six target platforms
+  (facebook, linkedin, x, reddit, medium, quora) sequentially through a single
+  reusable tab. Per platform it: classifies the session
+  (AUTHENTICATED/ANON/UNKNOWN via per-platform DOM markers), attempts a
+  one-click Google OAuth sign-in when ANON (never types a password; SMS/2FA or
+  a Google password challenge logs `[MANUAL_AUTH_REQUIRED: <platform>]` and the
+  sweep moves on), and maps the five anchors (`post_box_trigger`, `text_input`,
+  `media_upload_btn`, `submit_button`, `group_search_input`). Composer-scoped
+  anchors are captured by clicking the cached trigger (policy-gated reversible)
+  and pressing Escape. Results persist to `config/ui_anchors_cache.json`
+  (through `AnchorCache`, so the local explorer reuses them) and
+  `config/platform_status.json`. Flags: `--platforms a,b`, `--no-onboard`.
+- **`python -m core.runner`** (`core/runner.py`) executes from the cache ONLY:
+  no local exploration, no DOM probing for alternatives, no new tabs. Modes:
+  `--list` (no browser), default verify (resolve every cached anchor; opens
+  the composer via the cached trigger when text_input is composer-scoped, then
+  Escape), `--type "text"` (reversible), `--media path.png`,
+  `--publish` (CONSEQUENTIAL: refused unless the control-file policy allows it
+  and an approval exists). Exit codes: 0 ok, 2 no reusable tab, 3 not
+  authenticated, 4 policy denied, 5 required anchor missing.
+
+Both build their probe JavaScript with string concatenation, so an inline
+`//` comment would silently comment out the rest of the script (regression
+test: `test_no_js_builder_contains_line_comments`).
 
 ### V09 Publishing Guarantees
 
