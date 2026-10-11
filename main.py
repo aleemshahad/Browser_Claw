@@ -31,6 +31,7 @@ from browser.cdp_engine import (
 )
 from core import diagnostics
 from core.circuit_breaker import CircuitBreaker, CircuitOpen
+from core.job_state import JobStore, default_state_path as job_state_path
 from core.mission_state import MissionState
 from core.policy import (
     KillSwitch,
@@ -54,6 +55,11 @@ TASKS_FILE = BASE / "results" / "tasks.json"
 # the current cycle already produced output, so a step is never re-run just
 # because the cycle restarted.
 STATE_FILE = BASE / "results" / "mission_state.json"
+# Job-level durable state machine (PENDING->RUNNING->VERIFYING->COMPLETED plus
+# RETRY_WAIT/FAILED/UNKNOWN/PAUSED). Distinct from the step flags above: those
+# are booleans for one mission, this is the ordered lifecycle of each job with
+# crash recovery and UNKNOWN reconciliation for non-idempotent actions.
+JOB_STATE_FILE = job_state_path(BASE)
 # Where the breaker persists strikes, so a restart cannot launder a condition
 # that has already failed three times.
 BREAKER_FILE = BASE / "results" / "circuit_breaker.json"
@@ -193,7 +199,8 @@ async def open_fresh_social_tab(platform: str, dead_target: Optional[Dict[str, A
         close_tab(dead_target["id"])
     url = flow_for(platform).get("url", "")
     logger.info("STAGE 1: opening a fresh social tab on %s", url)
-    if not open_tab(url):
+    opened = open_tab(url)
+    if not opened:
         return None
     hint = flow_url_hint(platform)
     for _ in range(12):
@@ -201,6 +208,10 @@ async def open_fresh_social_tab(platform: str, dead_target: Optional[Dict[str, A
         target = find_page_target(hint)
         if target and await tab_is_alive(target):
             return target
+    # The tab exists but its URL never matched the hint within the window.
+    # Trust the id we were handed only if it is actually responsive.
+    if opened.get("ws_url") and await tab_is_alive(opened):
+        return opened
     return None
 
 
@@ -213,26 +224,41 @@ async def enforce_two_tabs(platforms: List[str]) -> Dict[str, Any]:
     """
     pages = list_page_targets()
     gemini = find_page_target(GEMINI_URL_HINT)
+    # Ids of tabs this function opened or confirmed, so the 2-tab cleaner
+    # never closes a tab we just opened while its URL has not settled yet
+    # (a Google sign-in redirect, a slow load, or a discovery timeout).
+    keep_ids: set = {gemini.get("id")} if gemini and gemini.get("id") else set()
     social_hint = flow_url_hint(platforms[0]) if platforms else None
     social = None
     for name in platforms:
         social = find_page_target(flow_url_hint(name))
         if social:
+            keep_ids.add(social.get("id"))
             social_hint = flow_url_hint(name)
             break
 
     if not gemini:
         logger.info("STAGE 1: opening the Gemini tab")
-        open_tab("https://gemini.google.com/app")
+        opened = open_tab("https://gemini.google.com/app")
+        if opened and opened.get("id"):
+            keep_ids.add(opened["id"])
         for _ in range(8):
             await asyncio.sleep(2.0)
             gemini = find_page_target(GEMINI_URL_HINT)
             if gemini:
                 break
+        if not gemini and opened:
+            logger.warning(
+                "STAGE 1: Gemini tab not on gemini.google.com yet; "
+                "tracking it by id so the cleaner keeps it"
+            )
+            gemini = opened
 
     if not social and platforms:
         logger.info("STAGE 1: opening the reusable social tab")
-        open_tab(flow_for(platforms[0]).get("url", ""))
+        opened = open_tab(flow_for(platforms[0]).get("url", ""))
+        if opened and opened.get("id"):
+            keep_ids.add(opened["id"])
         for _ in range(8):
             await asyncio.sleep(2.0)
             for name in platforms:
@@ -241,6 +267,8 @@ async def enforce_two_tabs(platforms: List[str]) -> Dict[str, Any]:
                     break
             if social:
                 break
+        if not social and opened:
+            social = opened
     elif social and not await tab_is_alive(social):
         # Never reuse a wedged tab: every later CDP call would just burn its
         # full timeout and the whole cycle would crawl.
@@ -248,8 +276,12 @@ async def enforce_two_tabs(platforms: List[str]) -> Dict[str, Any]:
             "STAGE 1: social tab is unresponsive, replacing it with a fresh one"
         )
         social = await open_fresh_social_tab(platforms[0], social) if platforms else None
+        if social and social.get("id"):
+            keep_ids.add(social["id"])
 
-    keep_ids = {t.get("id") for t in (gemini, social) if t}
+    for t in (gemini, social):
+        if t and t.get("id"):
+            keep_ids.add(t["id"])
     pages = list_page_targets()
     if len(pages) > MAX_TABS:
         surplus = [t for t in pages if t.get("id") not in keep_ids]
@@ -995,6 +1027,34 @@ def plan_platform_tasks(platforms: List[str], role: str, objective: str,
     return tasks
 
 
+def recover_interrupted_jobs() -> Dict[str, Any]:
+    """Supervisor startup: reconcile any job a crash left mid-flight.
+
+    A job that was RUNNING or VERIFYING when the process died is parked into
+    RETRY_WAIT, or UNKNOWN when its in-flight step could have caused an
+    irreversible external effect (so it is never blindly re-run). Called once
+    before the first cycle. Never raises -- a recovery problem must not stop
+    the worker from starting.
+    """
+    try:
+        store = JobStore(JOB_STATE_FILE, owner_token="main-supervisor")
+        recovered = store.recover_interrupted()
+        store.prune(keep=50)
+        total = len(recovered.get("unknown", [])) + len(
+            recovered.get("retry_wait", []))
+        if total:
+            logger.warning(
+                "Recovered %d interrupted job(s) on startup: %d UNKNOWN "
+                "(reconcile before retry), %d RETRY_WAIT",
+                total, len(recovered.get("unknown", [])),
+                len(recovered.get("retry_wait", [])),
+            )
+        return recovered
+    except Exception as exc:
+        logger.warning("Startup job recovery skipped: %s", exc)
+        return {}
+
+
 async def run_cycle(control: Dict[str, Any]) -> int:
     """One full pass: per platform, draft fresh content then post + first-comment.
 
@@ -1006,8 +1066,25 @@ async def run_cycle(control: Dict[str, Any]) -> int:
     runtime = (control.get("runtime", {}) or {})
     budget = float(runtime.get("cycle_timeout_seconds", 600))
     mission_id = resolve_mission_id(runtime)
+
+    # Durable job record for this cycle, so a crash mid-cycle is recoverable
+    # on the next start instead of silently re-running a publish.
+    job = None
     try:
-        return await asyncio.wait_for(
+        store = JobStore(JOB_STATE_FILE, owner_token="main-supervisor")
+        job = store.create(
+            "cycle",
+            job_id=f"cycle-{mission_id}-{int(time.time())}",
+            step="cycle",
+            next_action="run cycle",
+        )
+        store.mark_running(job.id, step="cycle", next_action="execute cycle")
+    except Exception as exc:
+        logger.warning("Could not record cycle job (continuing): %s", exc)
+        store = None
+
+    try:
+        code = await asyncio.wait_for(
             _run_cycle(control,
                        state=MissionState(STATE_FILE, mission_id),
                        breaker=CircuitBreaker(BREAKER_FILE)),
@@ -1018,11 +1095,13 @@ async def run_cycle(control: Dict[str, Any]) -> int:
             "STAGE 9: cycle exceeded its %ss budget — aborting this pass so the "
             "worker can report and continue", budget,
         )
+        _close_cycle_job(store, job, 1, "cycle exceeded its time budget")
         return 1
     except CircuitOpen as exc:
         # The run is over by decision, not by accident. Returned as a distinct
         # code so the loop below can tell "this failed, try later" from "stop".
         logger.error("Circuit breaker refused to start a cycle: %s", exc)
+        _close_cycle_job(store, job, 2, f"circuit open: {exc}")
         return 2
     except PolicyViolation as exc:
         # Policy, not breakage. Returning 2 stops the worker instead of letting
@@ -1036,7 +1115,43 @@ async def run_cycle(control: Dict[str, Any]) -> int:
             "    python main.py --approve POST --step <id> --approver <name>",
             CONTROL_FILE,
         )
+        _close_cycle_job(store, job, 2, f"policy halt: {exc}")
         return 2
+
+    _close_cycle_job(store, job, code, "" if code == 0 else "cycle reported failure")
+    return code
+
+
+def _close_cycle_job(store: Optional[JobStore], job: Any, code: int,
+                     error: str) -> None:
+    """Move the cycle job to a terminal-ish state matching the cycle's outcome.
+
+    code 0 -> COMPLETED. A publish that ran but could not be verified lands in
+    UNKNOWN rather than COMPLETED, so the next start reconciles instead of
+    assuming success. Anything else -> RETRY_WAIT if attempts remain, else
+    FAILED. Never raises: bookkeeping must not mask the cycle's real result.
+    """
+    if store is None or job is None:
+        return
+    try:
+        current = store.get(job.id)
+        if current is None or current.status in ("COMPLETED", "FAILED", "CANCELLED"):
+            return
+        if code == 0:
+            if current.status == "VERIFYING":
+                store.mark_unknown(job.id,
+                                   reason="cycle ended during verification",
+                                   next_action="reconcile outcome next start")
+            else:
+                store.mark_completed(job.id)
+        else:
+            if store.can_retry(job.id):
+                store.mark_retry_wait(job.id, error=error or "cycle failed")
+            else:
+                store.mark_failed(job.id, error=error or "cycle failed")
+    except Exception as exc:
+        logger.debug("Could not close cycle job %s: %s",
+                     getattr(job, "id", "?"), exc)
 
 
 async def _run_cycle(control: Dict[str, Any], state=None, breaker=None) -> int:
@@ -1551,6 +1666,11 @@ def main(argv=None) -> int:
             "No browser action taken."
         )
         return 0
+
+    # Supervisor startup: reconcile jobs a previous crash left mid-flight
+    # BEFORE any cycle runs, so an interrupted publish is never blindly
+    # repeated. Recovery is read-mostly and never raises.
+    recover_interrupted_jobs()
 
     loop_flag = bool(runtime.get("loop", False))
     tick = float(runtime.get("tick_seconds", 60))

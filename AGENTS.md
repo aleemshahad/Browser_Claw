@@ -110,6 +110,9 @@ python -m pytest tests/test_local_explorer.py -v
 # Platform audit + cached-selector runner (hermetic; recording CDP double):
 python -m pytest tests/test_platform_audit.py -v
 
+# Supervisor tier: durable job state, browser owner, WhatsApp observer (hermetic):
+python -m pytest tests/test_job_state.py tests/test_browser_owner.py tests/test_whatsapp_observer.py -v
+
 # Control Panel suite (config store, real HTTP, host/origin guard)
 python -m pytest tests/test_control_panel.py -v
 
@@ -231,6 +234,48 @@ existing Chrome tab on port `9222` (no Selenium, no new content tabs):
 Both build their probe JavaScript with string concatenation, so an inline
 `//` comment would silently comment out the rest of the script (regression
 test: `test_no_js_builder_contains_line_comments`).
+
+### Supervisor, Durable Jobs, Browser Ownership
+
+The worker is one supervisor (`main.py`, no required flags) with three
+supporting components. None of them is a second entrypoint, and none of them
+talks to an LLM:
+
+- **`core/job_state.py` — durable job state machine.** Persists to
+  `results/autopilot_state.json` (atomic temp-file + replace, BOM-free,
+  single-writer enforced by a live-pid check). Lifecycle:
+  `PENDING → RUNNING → VERIFYING → COMPLETED` plus `RETRY_WAIT`, `FAILED`,
+  `UNKNOWN`, `PAUSED`, `CANCELLED`; transitions outside the table are refused.
+  On startup `main.py` calls `recover_interrupted_jobs()`: a job found
+  `RUNNING`/`VERIFYING` goes to `UNKNOWN` if its in-flight step is
+  non-idempotent (`SUBMIT_POST` etc. — it may have landed, so `reconcile()`
+  with evidence decides COMPLETED vs RETRY_WAIT, never a blind repeat) and to
+  `RETRY_WAIT` otherwise. Bounded attempts with exponential backoff
+  (`backoff_seconds`, capped at 300s); transient vs permanent failure is the
+  caller's classification, recorded as `last_error`/`next_action`. One store
+  writes the file — a second live pid raises. `prune(keep)` bounds growth.
+- **`browser/browser_owner.py` — serialized browser ownership.** `BrowserOwner`
+  hands out token-scoped `session()` context managers over ONE automation tab,
+  so concurrent workers cannot navigate/type over each other; the lock is
+  released in `finally` even on task exceptions. It adds real health checks
+  (live `location.href` probe, not a stale `connected` flag), bounded
+  reconnect with backoff (`max_reconnect_attempts`, then fail loudly), and
+  stale-session detection when the tab navigates away from the recorded URL.
+  `TabRegistry` maps tab names to owners. Workers never own the browser
+  directly; they borrow the owner for one task. Screenshots/DOM snapshots stay
+  out of the hot path.
+- **`core/whatsapp_observer.py` — read-only WhatsApp Web observer.** Attaches
+  to an ALREADY-OPEN WhatsApp tab on port 9222 (opens nothing, clicks nothing,
+  sends nothing; reports `NOT_RUNNING` if no tab exists). One bounded
+  `Runtime.evaluate` returns session state, chat list with unread counts, and
+  the open chat — no screenshots, no full DOM, capped payload. `run_loop()`
+  polls at a bounded rate with cooldown so it cannot starve the browser owner
+  or the CPU. CLI: `python -m core.whatsapp_observer [--seconds N]`.
+
+`main.py` remains the single entry point: startup runs interrupted-job
+recovery, each cycle records a `cycle-*` job through `PENDING→RUNNING→…`, and
+graceful shutdown relies on the existing `KeyboardInterrupt`/`finally` paths
+plus the durable ledger, so a crash mid-cycle is recovered on the next start.
 
 ### V09 Publishing Guarantees
 

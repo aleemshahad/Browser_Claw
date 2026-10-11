@@ -120,11 +120,14 @@ def _discover_targets() -> List[Dict[str, Any]]:
         return []
 
 
-def open_tab(url: str) -> bool:
+def open_tab(url: str) -> Optional[Dict[str, Any]]:
     """Open a new browser tab for `url` via the debugger's /json/new endpoint.
 
     Needed by the autonomous loop: a platform that has no tab yet still has to
-    be visited, otherwise the run would silently skip it forever.
+    be visited, otherwise the run would silently skip it forever. Returns the
+    created target (id + url + ws) so callers can track the tab by id even
+    before its URL settles; None on failure. Existing truthiness checks
+    (`if not open_tab(...)`) keep working.
     """
     try:
         endpoint = (
@@ -134,10 +137,17 @@ def open_tab(url: str) -> bool:
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         logger.info("Opened tab: %s", data.get("url", url))
-        return bool(data.get("id"))
+        if not data.get("id"):
+            return None
+        return {
+            "id": data.get("id", ""),
+            "title": data.get("title", ""),
+            "url": data.get("url", url),
+            "ws_url": data.get("webSocketDebuggerUrl", ""),
+        }
     except Exception as e:
         logger.error("Could not open tab for %s: %s", url, e)
-        return False
+        return None
 
 
 def list_page_targets() -> List[Dict[str, Any]]:
