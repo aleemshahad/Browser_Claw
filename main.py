@@ -1469,9 +1469,8 @@ def run_config_check(control_path: str) -> int:
     Returns 0 on success, non-zero on any validation failure. Prints a summary
     of what was checked and the final verdict.
     """
-    from core.workflow_registry import WorkflowRegistry, RegistryError
-    from core.policy import policy_from_control, PolicyViolation
-    import json
+    from core.workflow_registry import WorkflowRegistry
+    from core.policy import policy_from_control
 
     logger.info("=== NEXUS CONFIG CHECK ===")
 
@@ -1492,8 +1491,8 @@ def run_config_check(control_path: str) -> int:
     logger.info("WORKFLOW REGISTRY: loaded, roles=%s", registry.known_roles())
 
     # 3. Resolve the workflow role
-    requested_role = role_for_control(json.loads(Path(BASE / "nexus_control.json").read_text(encoding="utf-8-sig")))
-    resolution = WorkflowRegistry().resolve(requested_role)
+    requested_role = role_for_control(control)
+    resolution = registry.resolve(requested_role)
     if not resolution.may_act:
         logger.error(
             "ROLE RESOLUTION: %r -> %s (%s). No browser action permitted.",
@@ -1505,10 +1504,9 @@ def run_config_check(control_path: str) -> int:
     logger.info("ROLE RESOLUTION: %r -> %s (%s)", requested_role, resolution.role_key, resolution.status)
 
     # 4. Build the policy and check it
-    control_full = json.loads(Path(BASE / "nexus_control.json").read_text(encoding="utf-8-sig"))
     try:
         policy = policy_from_control(
-            control_full,
+            control,
             kill_switch_path=KILL_SWITCH_FILE,
             approvals_path=APPROVALS_FILE,
         )
@@ -1517,13 +1515,10 @@ def run_config_check(control_path: str) -> int:
         return 1
 
     # Check role gate
-    registry = WorkflowRegistry()
     policy.role = resolution.role_key
-    from main import _role_forbidden_actions
-    policy.forbidden_actions = _role_forbidden_actions(WorkflowRegistry(), resolution.role_key)
+    policy.forbidden_actions = _role_forbidden_actions(registry, resolution.role_key)
 
     # 4. Dry-run the policy decision for the most consequential action
-    from core.policy import CONSEQUENTIAL
     test_action = "POST"
     decision = policy.decide(test_action, step_id=0)
     logger.info(
@@ -1542,8 +1537,7 @@ def run_config_check(control_path: str) -> int:
     logger.info("KILL SWITCH: not engaged")
 
     # 7. Validate config files parse
-    for name in ("nexus_control.json", "config/flows.json",
-                 "config/persona.json", "config/strategy.json",
+    for name in ("config/flows.json", "config/persona.json", "config/strategy.json",
                  "config/default_config.json"):
         p = BASE / name
         try:
