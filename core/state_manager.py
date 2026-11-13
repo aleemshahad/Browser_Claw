@@ -94,7 +94,7 @@ class SystemStateManager:
         }
 
     # ------------------------------------------------------------------
-    # Fail-safe limit (wired from nexus_control.json fail_safe.max_retries)
+    # Fail-safe limit (wired from browserclaw_control.json fail_safe.max_retries)
     # ------------------------------------------------------------------
 
     def set_fail_safe_limit(self, limit: int) -> None:

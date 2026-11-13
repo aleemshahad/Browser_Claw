@@ -1,5 +1,5 @@
 {
-  "_comment": "NEXUS v09 control file. Edit the toggles below, then run: python main.py",
+  "_comment": "BrowserClaw v09 control file. Edit the toggles below, then run: python main.py",
   "_consumed_by": "Every key in this file is read by main.py or browser/cdp_engine.py. The legacy autopilot/role-skill path is no longer wired to the v09 publisher, so its sections (active_modules, mission, fail_safe, discord) were removed rather than left behind as settings that silently do nothing.",
 
   "social_settings": {

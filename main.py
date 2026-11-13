@@ -1,4 +1,4 @@
-"""NEXUS v09 — autonomous multi-platform posting loop.
+"""BrowserClaw v09 — autonomous multi-platform posting loop.
 
 One cycle:
   1. Read control config (dry_run gate + loop settings)
@@ -40,12 +40,12 @@ from core.policy import (
     summarise,
 )
 
-logger = logging.getLogger("nexus.main")
+logger = logging.getLogger("BrowserClaw.main")
 
 BASE = Path(__file__).resolve().parent
 # The one control file the default path reads. Named here because an operator
 # being told "policy denied this" needs to be told exactly which file to edit.
-CONTROL_FILE = BASE / "nexus_control.json"
+CONTROL_FILE = BASE / "browserclaw_control.json"
 RESULTS_FILE = BASE / "results" / "v09_cycle_results.json"
 # Shared task ledger. Matches core/control_loader.py's "task_state_file", so the
 # v09 cycle and the role-driven runtime read and write one set of task records.
@@ -81,7 +81,7 @@ MAX_TABS = 2
 
 
 def load_control(path: str) -> Dict[str, Any]:
-    """Read nexus_control.json with a safe default shape.
+    """Read browserclaw_control.json with a safe default shape.
 
     `utf-8-sig` rather than `utf-8`: on Windows a config saved from Notepad or
     written by PowerShell's `Set-Content -Encoding UTF8` carries a BOM, and
@@ -778,10 +778,10 @@ async def visit_platform(platform: str, caption: str, dry_run: bool,
             }
 
         if passed and not dry_run:
-            logger.info("[NEXUS Live] %s published successfully!", platform)
+            logger.info("[BrowserClaw Live] %s published successfully!", platform)
         elif passed:
             logger.info(
-                "[NEXUS Safety] dry_run is TRUE. %s draft verified, not published.",
+                "[BrowserClaw Safety] dry_run is TRUE. %s draft verified, not published.",
                 platform,
             )
         else:
@@ -974,7 +974,7 @@ def load_role_identity() -> tuple:
     objective that branch was unreachable, so a persona objective was silently
     discarded.
     """
-    role = "Growth & Automation Lead for Nexus Automation"
+    role = "Growth & Automation Lead for BrowserClaw Automation"
     objective = ""
 
     strategy_path = BASE / "config" / "strategy.json"
@@ -1247,9 +1247,9 @@ async def _run_cycle(control: Dict[str, Any], state=None, breaker=None) -> int:
     # from "do the same thing every 60s" into "work a task list": each platform
     # is a named task that is marked DONE when it publishes.
     role, objective = load_role_identity()
-    logger.info("[NEXUS] role=%s", role)
+    logger.info("[BrowserClaw] role=%s", role)
     if objective:
-        logger.info("[NEXUS] objective=%s", objective)
+        logger.info("[BrowserClaw] objective=%s", objective)
 
     if not platforms:
         logger.error("STAGE 0: flows.json registered no platforms — nothing to do")
@@ -1266,12 +1266,12 @@ async def _run_cycle(control: Dict[str, Any], state=None, breaker=None) -> int:
         # copy on a 60s timer is spam and gets the account restricted, so the
         # correct autonomous action is to stop, not to try harder.
         logger.info(
-            "[NEXUS] Today's platform tasks completed successfully. "
+            "[BrowserClaw] Today's platform tasks completed successfully. "
             "Standby mode active."
         )
         return 0
     if len(pending) != len(platforms):
-        logger.info("[NEXUS] resuming: %s still open (%s already COMPLETED)",
+        logger.info("[BrowserClaw] resuming: %s still open (%s already COMPLETED)",
                     pending, [p for p in platforms if p not in pending])
 
     tabs = await enforce_two_tabs(platforms)
@@ -1394,12 +1394,12 @@ async def _run_cycle(control: Dict[str, Any], state=None, breaker=None) -> int:
                     evidence=outcome.get("evidence", []),
                     reward=float(outcome.get("reward") or 1.0),
                 )
-                logger.info("[NEXUS] task publish-%s marked COMPLETED", name)
+                logger.info("[BrowserClaw] task publish-%s marked COMPLETED", name)
             else:
                 reason = str(outcome.get("reason") or "not verified")
                 manager.mark_not_verified(task, reason)
                 logger.warning(
-                    "[NEXUS] task publish-%s stays OPEN: %s", name, reason,
+                    "[BrowserClaw] task publish-%s stays OPEN: %s", name, reason,
                 )
 
         # Per-platform strikes. A platform that fails three cycles in a row is
@@ -1455,11 +1455,11 @@ async def _run_cycle(control: Dict[str, Any], state=None, breaker=None) -> int:
                   != "COMPLETED"]
     if not still_open:
         logger.info(
-            "[NEXUS] Today's platform tasks completed successfully. "
+            "[BrowserClaw] Today's platform tasks completed successfully. "
             "Standby mode active."
         )
     else:
-        logger.info("[NEXUS] still open next cycle: %s", still_open)
+        logger.info("[BrowserClaw] still open next cycle: %s", still_open)
     return 0 if passed else 1
 
 
@@ -1473,7 +1473,7 @@ def run_config_check(control_path: str) -> int:
     from core.policy import policy_from_control, PolicyViolation
     import json
 
-    logger.info("=== NEXUS CONFIG CHECK ===")
+    logger.info("=== BrowserClaw CONFIG CHECK ===")
 
     # 1. Load and parse the control file
     try:
@@ -1492,7 +1492,7 @@ def run_config_check(control_path: str) -> int:
     logger.info("WORKFLOW REGISTRY: loaded, roles=%s", registry.known_roles())
 
     # 3. Resolve the workflow role
-    requested_role = role_for_control(json.loads(Path(BASE / "nexus_control.json").read_text(encoding="utf-8-sig")))
+    requested_role = role_for_control(json.loads(Path(BASE / "browserclaw_control.json").read_text(encoding="utf-8-sig")))
     resolution = WorkflowRegistry().resolve(requested_role)
     if not resolution.may_act:
         logger.error(
@@ -1505,7 +1505,7 @@ def run_config_check(control_path: str) -> int:
     logger.info("ROLE RESOLUTION: %r -> %s (%s)", requested_role, resolution.role_key, resolution.status)
 
     # 4. Build the policy and check it
-    control_full = json.loads(Path(BASE / "nexus_control.json").read_text(encoding="utf-8-sig"))
+    control_full = json.loads(Path(BASE / "browserclaw_control.json").read_text(encoding="utf-8-sig"))
     try:
         policy = policy_from_control(
             control_full,
@@ -1542,7 +1542,7 @@ def run_config_check(control_path: str) -> int:
     logger.info("KILL SWITCH: not engaged")
 
     # 7. Validate config files parse
-    for name in ("nexus_control.json", "config/flows.json",
+    for name in ("browserclaw_control.json", "config/flows.json",
                  "config/persona.json", "config/strategy.json",
                  "config/default_config.json"):
         p = BASE / name
@@ -1570,9 +1570,9 @@ def main(argv=None) -> int:
 
     ap = argparse.ArgumentParser(
         prog="main.py",
-        description="NEXUS v09 autonomous multi-platform posting loop",
+        description="BrowserClaw v09 autonomous multi-platform posting loop",
     )
-    ap.add_argument("--control", default=str(BASE / "nexus_control.json"))
+    ap.add_argument("--control", default=str(BASE / "browserclaw_control.json"))
     ap.add_argument(
         "--rearm", action="store_true",
         help="Clear latched circuit-breaker strikes so the worker may run again",
@@ -1662,7 +1662,7 @@ def main(argv=None) -> int:
     # happened to be open. Defaults to enabled when the key is absent.
     if not runtime.get("enabled", True):
         logger.info(
-            "[NEXUS] runtime.enabled is false - automation is disabled. "
+            "[BrowserClaw] runtime.enabled is false - automation is disabled. "
             "No browser action taken."
         )
         return 0
@@ -1725,7 +1725,7 @@ def main(argv=None) -> int:
                 # run_cycle returns 0 with every task COMPLETED. Keep the
                 # process alive for inspection but stop spending cycles.
                 logger.info(
-                    "[NEXUS] Today's platform tasks completed successfully. "
+                    "[BrowserClaw] Today's platform tasks completed successfully. "
                     "Standby mode active — no further cycles this session."
                 )
                 return 0
@@ -1802,7 +1802,7 @@ def _stable_config_files() -> List[Path]:
     the one "recovery" that causes the incident it is meant to prevent.
     """
     return [
-        BASE / "nexus_control.json",
+        BASE / "browserclaw_control.json",
         BASE / "config" / "flows.json",
         BASE / "config" / "strategy.json",
         BASE / "config" / "persona.json",

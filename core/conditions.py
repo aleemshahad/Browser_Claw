@@ -31,7 +31,7 @@ import json
 import logging
 from typing import Any, Callable, Dict, List, Optional
 
-logger = logging.getLogger("nexus.conditions")
+logger = logging.getLogger("BrowserClaw.conditions")
 
 # Fields a condition may declare as an argument placeholder.
 # {before} is replaced with the number of matching elements seen before the

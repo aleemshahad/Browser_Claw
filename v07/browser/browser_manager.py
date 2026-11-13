@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Browser Manager (Selenium-backed).
+"""BrowserClaw V0.7 — Browser Manager (Selenium-backed).
 
 Owns the Chrome lifecycle: launch, navigate, close.
 Uses the Selenium-based ChromeManager singleton for all browser operations.
@@ -12,7 +12,7 @@ from typing import Optional
 
 from browser.chrome_manager import ChromeManager
 
-logger = logging.getLogger("nexus.v07.browser")
+logger = logging.getLogger("BrowserClaw.v07.browser")
 
 # Default profile — overridable via config/default_config.json browser section.
 _DEFAULT_PROFILE = r"E:\Social_media_Automation\chrome_profile"

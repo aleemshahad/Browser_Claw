@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — test helpers
+"""BrowserClaw V0.7 — test helpers
 
 Tiny standalone test harness (no pytest dependency, matching the project's
 `python vNN/tests/test_vNN.py` convention).

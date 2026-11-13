@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — State Observer
+"""BrowserClaw V0.7 — State Observer
 
 Maps raw BrowserState from the adapter into the 13-feature state vector
 that the V0.6 brain expects. This is the bridge between browser reality

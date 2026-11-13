@@ -1,1 +1,1 @@
-"""NEXUS skill system package."""
+"""BrowserClaw skill system package."""

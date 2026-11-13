@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Reward Test
+"""BrowserClaw V0.7 — Reward Test
 
 Verifies the reward function contract used by the real-browser reward engine:
 sparse-positive on success, dense-negative otherwise, terminal bonuses.

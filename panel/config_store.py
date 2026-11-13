@@ -2,7 +2,7 @@
 
 Design rules, in priority order:
 
-1. **No shadow config.** Every field below names a real file that the real NEXUS
+1. **No shadow config.** Every field below names a real file that the real BrowserClaw
    code already reads. There is no panel-private store and no database.
 2. **No silent no-ops.** Every field declares the exact consumer that reads it
    (`consumer`) and whether that consumer is on the live v09 path (`live`), the
@@ -29,7 +29,7 @@ from typing import Any, Dict, List
 
 BASE = Path(__file__).resolve().parent.parent
 
-NEXUS_CONTROL = BASE / "nexus_control.json"
+BROWSERCLAW_CONTROL = BASE / "browserclaw_control.json"
 PERSONA_FILE = BASE / "config" / "persona.json"
 DEFAULT_CONFIG = BASE / "config" / "default_config.json"
 STRATEGY_FILE = BASE / "config" / "strategy.json"
@@ -78,46 +78,46 @@ def _f(fid, section, label, ftype, filename, path, default, consumer, status,
 
 FIELDS: List[Dict[str, Any]] = [
     # -- CONFIG: general / automation ---------------------------------------
-    _f("runtime.enabled", "config", "Automation enabled", "bool", "nexus_control",
+    _f("runtime.enabled", "config", "Automation enabled", "bool", "browserclaw_control",
        ["runtime", "enabled"], True, "main.py:run_cycle()", LIVE,
        "Master switch. When false the launcher logs and exits 0 without "
        "touching the browser."),
     _f("social_settings.dry_run", "config", "Dry run (no publishing)", "bool",
-       "nexus_control", ["social_settings", "dry_run"], False,
+       "browserclaw_control", ["social_settings", "dry_run"], False,
        "main.py:821", LIVE,
        "ON = plan every step and take no browser action. This is the real "
        "v09 master switch for 'don't publish yet' - use it while you learn the "
        "flows. main.py:821"),
-    _f("runtime.loop", "config", "Continuous loop mode", "bool", "nexus_control",
+    _f("runtime.loop", "config", "Continuous loop mode", "bool", "browserclaw_control",
        ["runtime", "loop"], False, "main.py:1015", LIVE,
        "ON = repeat cycles on a timer until every platform task is COMPLETED, "
        "then enter standby. OFF = run exactly one pass and exit."),
     _f("runtime.standby_when_complete", "config", "Standby when all done", "bool",
-       "nexus_control", ["runtime", "standby_when_complete"], True,
+       "browserclaw_control", ["runtime", "standby_when_complete"], True,
        "main.py:1020", LIVE,
        "Stop looping once the day's tasks are done instead of reposting every "
-       "tick. Turning this off means NEXUS re-posts forever on the timer."),
-    _f("runtime.mission_id", "config", "Mission ID", "text", "nexus_control",
+       "tick. Turning this off means BrowserClaw re-posts forever on the timer."),
+    _f("runtime.mission_id", "config", "Mission ID", "text", "browserclaw_control",
        ["runtime", "mission_id"], "daily-social-cycle", "main.py:844", LIVE,
        "Task ledger namespace in results/tasks.json. Change it to start a "
        "fresh set of platform tasks."),
     _f("social_settings.platforms", "config", "Platforms", "list",
-       "nexus_control", ["social_settings", "platforms"],
+       "browserclaw_control", ["social_settings", "platforms"],
        ["facebook", "x", "linkedin"], "main.py:121 resolve_platforms()", LIVE,
        "Any platform key present in config/flows.json is valid. Leave empty to "
        "publish to every flow in the registry."),
 
     # -- CONFIG: browser ----------------------------------------------------
-    _f("browser.port", "config", "CDP debugger port", "number", "nexus_control",
+    _f("browser.port", "config", "CDP debugger port", "number", "browserclaw_control",
        ["browser", "port"], 9222, "browser/cdp_engine.py:71 configured_port()",
        LIVE, "Must match the --remote-debugging-port of the Chrome you already "
-       "have running. NEXUS never launches Chrome.",
+       "have running. BrowserClaw never launches Chrome.",
        minimum=1, maximum=65535, step=1),
-    _f("browser.headed_ui", "config", "Headed UI", "bool", "nexus_control",
+    _f("browser.headed_ui", "config", "Headed UI", "bool", "browserclaw_control",
        ["browser", "headed_ui"], True, "(not read by any code)", STORED,
        "Documentation only in the current codebase. Kept so the file stays "
        "readable, but changing it has no effect today."),
-    _f("browser.engine", "config", "Engine", "select", "nexus_control",
+    _f("browser.engine", "config", "Engine", "select", "browserclaw_control",
        ["browser", "engine"], "cdp_direct", "(not read by any code)", STORED,
        "v09 is CDP-only. Recorded for readability; the CDP engine is used "
        "regardless of this value.",
@@ -132,28 +132,28 @@ FIELDS: List[Dict[str, Any]] = [
        "this: it attaches to whatever listens on the port above. This path is "
        "what YOU pass to Chrome as --user-data-dir."),
     _f("runtime.tick_seconds", "config", "Cycle tick (seconds)", "number",
-       "nexus_control", ["runtime", "tick_seconds"], 60, "main.py:1016", LIVE,
+       "browserclaw_control", ["runtime", "tick_seconds"], 60, "main.py:1016", LIVE,
        "Pause between cycles in loop mode. Raise it to lower RAM/CPU pressure "
        "on low-end hardware.", minimum=5, maximum=3600, step=5),
     _f("runtime.post_cooldown_seconds", "config", "Post cooldown (seconds)",
-       "number", "nexus_control", ["runtime", "post_cooldown_seconds"], 20,
+       "number", "browserclaw_control", ["runtime", "post_cooldown_seconds"], 20,
        "main.py:824", LIVE,
        "Wait after a publish before touching the next platform.",
        minimum=0, maximum=600, step=1),
     _f("runtime.platform_cooldown_seconds", "config",
-       "Platform cooldown (seconds)", "number", "nexus_control",
+       "Platform cooldown (seconds)", "number", "browserclaw_control",
        ["runtime", "platform_cooldown_seconds"], 8, "main.py:825", LIVE,
        "Gap between platforms inside one cycle.",
        minimum=0, maximum=600, step=1),
     _f("runtime.cycle_timeout_seconds", "config", "Cycle deadline (seconds)",
-       "number", "nexus_control", ["runtime", "cycle_timeout_seconds"], 600,
+       "number", "browserclaw_control", ["runtime", "cycle_timeout_seconds"], 600,
        "main.py:799", LIVE,
        "The hang guard. A cycle that exceeds this is aborted and reported "
        "instead of blocking the worker forever.", minimum=30, maximum=7200,
        step=30),
     _f("runtime.dry_run_default", "config", "Dry run by default", "bool",
        "default_config", ["runtime", "dry_run_default"], True,
-       "(v09 reads nexus_control.social_settings.dry_run instead)", STORED,
+       "(v09 reads browserclaw_control.social_settings.dry_run instead)", STORED,
        "Legacy default for the autopilot path. For the v09 publisher use "
        "'Dry run' below, which writes social_settings.dry_run."),
 
@@ -165,14 +165,14 @@ FIELDS: List[Dict[str, Any]] = [
        "value documents the intended model. The API key is NEVER stored here - "
        "it is read from the GROQ_API_KEY environment variable only."),
     _f("runtime.groq_api_key_env", "config", "Groq key env var name", "text",
-       "nexus_control", ["runtime", "groq_api_key_env"], "GROQ_API_KEY",
+       "browserclaw_control", ["runtime", "groq_api_key_env"], "GROQ_API_KEY",
        "(name only; the value stays in the environment)", STORED,
        "Records WHICH environment variable holds the key. The panel never "
        "reads, stores, or transmits the key itself."),
 
     # -- CONFIG: safety -----------------------------------------------------
     _f("fail_safe.max_retries", "config", "Circuit breaker (strikes)", "number",
-       "nexus_control", ["fail_safe", "max_retries"], 3,
+       "browserclaw_control", ["fail_safe", "max_retries"], 3,
        "autopilot/runner.py:27 -> SystemStateManager.set_fail_safe_limit()",
        LEGACY,
        "Consecutive failures before the system pauses and escalates. Defaults "
@@ -180,25 +180,25 @@ FIELDS: List[Dict[str, Any]] = [
        "path; the v09 publisher uses its own per-step and cycle budgets above.",
        minimum=1, maximum=10, step=1),
     _f("fail_safe.alert_on_failure", "config", "Alert on failure", "bool",
-       "nexus_control", ["fail_safe", "alert_on_failure"], True,
+       "browserclaw_control", ["fail_safe", "alert_on_failure"], True,
        "autopilot/runner.py:28", LEGACY,
        "Send a Discord alert when the circuit breaker trips. Requires "
        "DISCORD_WEBHOOK_URL in the environment."),
     _f("fail_safe.pause_on_escalation", "config", "Pause on escalation", "bool",
-       "nexus_control", ["fail_safe", "pause_on_escalation"], True,
+       "browserclaw_control", ["fail_safe", "pause_on_escalation"], True,
        "autopilot/runner.py:29", LEGACY,
        "Halt the autopilot loop until a human clears the escalation."),
 
     # -- CONFIG: logging ---------------------------------------------------
     _f("runtime.log_to_terminal", "config", "Log to terminal", "bool",
-       "nexus_control", ["runtime", "log_to_terminal"], True,
+       "browserclaw_control", ["runtime", "log_to_terminal"], True,
        "(autopilot runner console output)", LEGACY,
        "Verbose console logging for the autopilot path. The v09 publisher "
        "always logs to stdout via logging.basicConfig at INFO."),
-    _f("runtime.debug_mode", "config", "Debug mode", "bool", "nexus_control",
+    _f("runtime.debug_mode", "config", "Debug mode", "bool", "browserclaw_control",
        ["runtime", "debug_mode"], False, "(stored for your own tooling)",
        STORED,
-       "Flag for external tooling and log scrapers. Does not change NEXUS "
+       "Flag for external tooling and log scrapers. Does not change BrowserClaw "
        "behaviour on its own."),
 
     # -- SETTINGS: browser / selenium / timeouts ---------------------------
@@ -295,7 +295,7 @@ FIELDS_BY_ID = {f["id"]: f for f in FIELDS}
 
 SECTIONS = [
     {"id": "config", "title": "CONFIG",
-     "blurb": "General NEXUS configuration, automation switch, browser, paths, "
+     "blurb": "General BrowserClaw configuration, automation switch, browser, paths, "
               "logging."},
     {"id": "persona", "title": "USER PERSONA",
      "blurb": "Who you are and how the agent should work for you."},
@@ -313,7 +313,7 @@ SECTIONS = [
 
 def file_path(filename: str) -> Path:
     return {
-        "nexus_control": NEXUS_CONTROL,
+        "browserclaw_control": BROWSERCLAW_CONTROL,
         "persona": PERSONA_FILE,
         "default_config": DEFAULT_CONFIG,
     }[filename]
@@ -541,7 +541,7 @@ def role_skills(role_key: str) -> List[str]:
 def read_state() -> Dict[str, Any]:
     """Everything the UI needs in one shot: schema, values, roles, skills."""
     files = {name: _read(file_path(name))
-             for name in ("nexus_control", "persona", "default_config")}
+             for name in ("browserclaw_control", "persona", "default_config")}
 
     values = {}
     for field in FIELDS:
@@ -554,7 +554,7 @@ def read_state() -> Dict[str, Any]:
         "sections": SECTIONS,
         "values": values,
         "files": {
-            "nexus_control": str(NEXUS_CONTROL),
+            "browserclaw_control": str(BROWSERCLAW_CONTROL),
             "persona": str(PERSONA_FILE),
             "default_config": str(DEFAULT_CONFIG),
         },
@@ -636,7 +636,7 @@ def save_role(role_key: str, patch: Dict[str, Any]) -> Dict[str, Any]:
             if isinstance(value, list) else value
 
     # default_role is read by RoleManager.load() when no role is passed, and by
-    # mission/runner.py via nexus_control's mission.role.
+    # mission/runner.py via browserclaw_control's mission.role.
     if make_default:
         config["default_role"] = role_key.upper().replace("_", " ")
 
@@ -737,7 +737,7 @@ def _probe_banner() -> Dict[str, bool]:
 def _probe_control() -> Dict[str, Any]:
     """The switches an operator is most likely to want to confirm at a glance."""
     try:
-        control = _read(NEXUS_CONTROL)
+        control = _read(BROWSERCLAW_CONTROL)
     except Exception as exc:
         return {"error": str(exc)}
     return {

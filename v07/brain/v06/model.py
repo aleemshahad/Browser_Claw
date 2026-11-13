@@ -1,4 +1,4 @@
-"""NEXUS V0.6 — Neural Network Components (FROZEN COPY FOR V0.7)
+"""BrowserClaw V0.6 — Neural Network Components (FROZEN COPY FOR V0.7)
 
 This is an exact copy of the V0.6 neural network for use in V0.7 browser integration.
 The learning algorithm is FROZEN. Only inference is used in V0.7.

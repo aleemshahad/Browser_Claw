@@ -125,14 +125,14 @@ def is_valid_handoff(brief: Dict[str, Any], direction: str = "growth_to_social"
     builder = builders.get(direction)
     if builder is None:
         import logging
-        logging.getLogger("nexus.handoff").error(
+        logging.getLogger("BrowserClaw.handoff").error(
             "unknown handoff direction %r", direction)
         return None
     try:
         return builder(brief)
     except ValueError:
         import logging
-        logging.getLogger("nexus.handoff").error(
+        logging.getLogger("BrowserClaw.handoff").error(
             "handoff rejected: %s",
             _describe_error(brief, direction))
         return None

@@ -6,7 +6,7 @@ opens a tab, never clicks, never types, never sends a message, and never
 launches a browser. If no WhatsApp tab is present it reports NOT_RUNNING and
 stops -- the CDP policy is to reuse the existing instance or do nothing.
 
-The probe is a single `Runtime.evaluate` that pulls the data NEXUS actually
+The probe is a single `Runtime.evaluate` that pulls the data BrowserClaw actually
 needs for a low-resource lead-gen desk: whether the session is logged in
 (and past any QR/linking wall), the visible chat list with unread counts and
 last-message snippets, and the currently open chat's title and last message.
@@ -37,7 +37,7 @@ import json
 import logging
 from typing import Any, Dict, List, Optional
 
-logger = logging.getLogger("nexus.whatsapp_observer")
+logger = logging.getLogger("BrowserClaw.whatsapp_observer")
 
 # Hard ceilings so one poll can never balloon memory or the log.
 _MAX_CHATS = 40

@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Task Manager
+"""BrowserClaw V0.7 — Task Manager
 
 The 10 controlled scenarios of the local test page, expressed as Missions.
 Each mission knows how to ARM its scenario on the shared test page with a
@@ -81,7 +81,7 @@ MISSIONS: List[Mission] = [
             "s5",
             "setTimeout(function(){"
             "var c=document.getElementById('s5-container');"
-            "c.innerHTML='<button class=\"target-btn\" data-nexus-target=\"true\" "
+            "c.innerHTML='<button class=\"target-btn\" data-BrowserClaw-target=\"true\" "
             "data-scenario=\"5\" aria-label=\"Save Changes\" id=\"s5-btn-v2\">"
             "Save Changes</button>';"
             "window.__nexus_stale=true;"
@@ -161,7 +161,7 @@ MISSIONS: List[Mission] = [
             "s10",
             "setTimeout(function(){"
             "document.getElementById('s10-container').innerHTML="
-            "'<button class=\"target-btn\" data-nexus-target=\"true\" "
+            "'<button class=\"target-btn\" data-BrowserClaw-target=\"true\" "
             "data-scenario=\"10\" aria-label=\"Mutated Button\" "
             "id=\"s10-btn\">Mutated Button</button>';"
             "},1500);",

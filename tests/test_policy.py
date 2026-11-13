@@ -404,7 +404,7 @@ def test_unknown_keys_in_policy_are_rejected():
 def test_documentation_keys_are_allowed():
     """Every other config block in this repo carries `_comment`.
 
-    Found by loading the real nexus_control.json: the first version of the
+    Found by loading the real browserclaw_control.json: the first version of the
     validator rejected the shipped file because of its own documentation keys.
     Underscore-prefixed entries are documentation, not settings.
     """
@@ -425,7 +425,7 @@ def test_the_shipped_control_file_resolves_to_safe_defaults():
 
     cfg = json.loads(
         (Path(policy_mod.__file__).resolve().parent.parent
-         / "nexus_control.json").read_text(encoding="utf-8-sig"))
+         / "browserclaw_control.json").read_text(encoding="utf-8-sig"))
     policy = policy_mod.policy_from_control(cfg)
 
     assert policy.allow_live_actions is False

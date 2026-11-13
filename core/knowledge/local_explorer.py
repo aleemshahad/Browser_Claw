@@ -22,7 +22,7 @@ from core.knowledge.platform_signatures import (
 )
 from core.knowledge.anchors import AnchorCache, record_working_anchor, best_selector
 
-logger = logging.getLogger("nexus.local_explorer")
+logger = logging.getLogger("BrowserClaw.local_explorer")
 
 
 @dataclass

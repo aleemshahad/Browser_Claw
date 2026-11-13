@@ -1,1 +1,1 @@
-"""NEXUS mission package — autonomous role-driven execution against the real browser."""
+"""BrowserClaw mission package — autonomous role-driven execution against the real browser."""

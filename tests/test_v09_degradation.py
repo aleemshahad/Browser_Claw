@@ -607,7 +607,7 @@ def test_external_repos_never_shadow_this_projects_modules():
     import skills.handlers  # noqa: F401  (imported for the side effect)
 
     project_root = str(Path(__file__).resolve().parents[1])
-    for repo in (r"E:\Social_media_Automation", r"E:\Nexus-vedio_poster"):
+    for repo in (r"E:\Social_media_Automation", r"E:\BrowserClaw-vedio_poster"):
         if repo in sys.path:
             assert sys.path.index(repo) > sys.path.index(project_root), (
                 f"{repo} is ahead of the project root on sys.path"
@@ -625,7 +625,7 @@ def test_external_repos_never_shadow_this_projects_modules():
 
 
 def test_port_comes_from_control_file(monkeypatch, tmp_path):
-    cfg = tmp_path / "nexus_control.json"
+    cfg = tmp_path / "browserclaw_control.json"
     cfg.write_text('{"browser": {"port": 9333}}', encoding="utf-8")
     monkeypatch.setattr(cdp_engine, "CONTROL_FILE", cfg)
     monkeypatch.setattr(cdp_engine, "CDP_PORT", 9222)
@@ -634,7 +634,7 @@ def test_port_comes_from_control_file(monkeypatch, tmp_path):
 
 
 def test_bad_port_falls_back_to_default(monkeypatch, tmp_path):
-    cfg = tmp_path / "nexus_control.json"
+    cfg = tmp_path / "browserclaw_control.json"
     cfg.write_text('{"browser": {"port": "not-a-port"}}', encoding="utf-8")
     monkeypatch.setattr(cdp_engine, "CONTROL_FILE", cfg)
     monkeypatch.setattr(cdp_engine, "CDP_PORT", 9222)
@@ -654,7 +654,7 @@ def test_control_file_has_no_dead_sections():
     import json
 
     cfg = json.loads(
-        (Path(__file__).resolve().parents[1] / "nexus_control.json")
+        (Path(__file__).resolve().parents[1] / "browserclaw_control.json")
         .read_text(encoding="utf-8-sig")
     )
     real = {k: v for k, v in cfg.items() if not k.startswith("_")}

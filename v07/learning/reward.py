@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Real Browser Reward Function
+"""BrowserClaw V0.7 — Real Browser Reward Function
 
 Reward logic is SEPARATE from the neural brain.
 The brain learns from rewards but does not compute them.

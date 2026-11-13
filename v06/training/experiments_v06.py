@@ -1,4 +1,4 @@
-"""NEXUS V0.6 - Controlled Experiment Suite
+"""BrowserClaw V0.6 - Controlled Experiment Suite
 
 Runs diagnostic experiments (D0-D4) to prove V0.5 root causes,
 then algorithm experiments (A-G) to find the best V0.6 configuration.

@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-logger = logging.getLogger("nexus.checkpoint")
+logger = logging.getLogger("BrowserClaw.checkpoint")
 
 # Checkpoint version — bump this to force recovery on schema changes
 _CHECKPOINT_VERSION = 1

@@ -1,4 +1,4 @@
-"""NEXUS V0.6 — Inference Wrapper for V0.7
+"""BrowserClaw V0.6 — Inference Wrapper for V0.7
 
 Wraps the frozen V0.6 brain for clean inference in the V0.7 browser loop.
 No learning. No training. Only decide(state) -> action.
@@ -39,7 +39,7 @@ class V06Brain:
         """Load the frozen V0.6 model.
 
         Args:
-            model_path: Path to nexus_brain_v06.json. Uses default if None.
+            model_path: Path to browserclaw_brain_v06.json. Uses default if None.
 
         Returns:
             self (for chaining)

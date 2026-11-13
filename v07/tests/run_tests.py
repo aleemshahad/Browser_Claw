@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Test Runner
+"""BrowserClaw V0.7 — Test Runner
 
 Runs every V0.7 test module in one command:
     python v07/tests/run_tests.py
@@ -34,7 +34,7 @@ MODULES = [
 def main():
     t0 = time.perf_counter()
     here = os.path.dirname(os.path.abspath(__file__))
-    print("NEXUS V0.7 test suite")
+    print("BrowserClaw V0.7 test suite")
     print(f"browser available: {_common.browser_available()}")
     print("=" * 60)
 

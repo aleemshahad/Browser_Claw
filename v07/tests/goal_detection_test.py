@@ -1,4 +1,4 @@
-"""NEXUS V0.7 -- Goal Detection Regression (P1)
+"""BrowserClaw V0.7 -- Goal Detection Regression (P1)
 
 Proves the five requirement cases directly at the Planner level, then
 verifies the production environment loop wires the discovery flag correctly.

@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Replay Memory
+"""BrowserClaw V0.7 — Replay Memory
 
 Fixed-capacity circular buffer of transitions, ready for future offline
 learning (the frozen V0.6 brain is NOT trained here; the buffer only stores

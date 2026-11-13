@@ -1,4 +1,4 @@
-"""Selenium-based ChromeManager singleton for NEXUS.
+"""Selenium-based ChromeManager singleton for BrowserClaw.
 
 Launches / attaches to a real Chrome/Edge instance using a user profile.
 Implements the same attach-first + anti-detection pattern as the working
@@ -15,7 +15,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
-logger = logging.getLogger("nexus.browser")
+logger = logging.getLogger("BrowserClaw.browser")
 
 _DEFAULT_PROFILE_PATH = r"E:\Social_media_Automation\chrome_profile"
 _DEFAULT_DEBUGGER_PORT = 9222

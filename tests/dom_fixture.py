@@ -10,7 +10,7 @@ browser": the two bugs that motivated it (X's Schedule button being clicked
 instead of Post, and a Facebook image that was assigned to the file input but
 never rendered) were both invisible to the mock-based suite.
 
-Browser policy is honoured exactly as NEXUS honours it: the existing Chrome on
+Browser policy is honoured exactly as BrowserClaw honours it: the existing Chrome on
 port 9222 is attached to; no browser is launched, and only the tab this module
 opened is ever closed.
 """

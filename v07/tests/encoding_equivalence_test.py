@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Encoding-Equivalence Test (P5)
+"""BrowserClaw V0.7 — Encoding-Equivalence Test (P5)
 
 The evaluation suite must run the EXACT production encoding path and the
 EXACT production goal semantics — never a second, divergent implementation.

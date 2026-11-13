@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-logger = logging.getLogger("nexus.autopilot.social")
+logger = logging.getLogger("BrowserClaw.autopilot.social")
 
 
 class SocialMediaAutopilot:
@@ -32,7 +32,7 @@ class SocialMediaAutopilot:
         if self._paused:
             if not self._pause_reported:
                 print(
-                    "[NEXUS] Social autopilot paused after repeated browser failures; "
+                    "[BrowserClaw] Social autopilot paused after repeated browser failures; "
                     "start Chrome with --remote-debugging-port=9222."
                 )
                 self._pause_reported = True
@@ -317,7 +317,7 @@ class SkillMissionModule:
             time.sleep(1)
             
             # Type test text
-            test_text = "Nexus Autopilot Online - Test Checkpoint"
+            test_text = "BrowserClaw Autopilot Online - Test Checkpoint"
             print(f"[NEXUS_ACTION] Typing: '{test_text}'", flush=True)
             el.send_keys(test_text)
             time.sleep(1)
@@ -339,7 +339,7 @@ class SkillMissionModule:
     def tick(self) -> Dict[str, Any]:
         if self._paused:
             if not self._pause_reported:
-                print("[NEXUS] Skill mission paused after repeated failures.")
+                print("[BrowserClaw] Skill mission paused after repeated failures.")
                 self._pause_reported = True
             return {"ok": False, "error": "skill mission paused after max retries",
                     "module": "skill_mission_runner"}

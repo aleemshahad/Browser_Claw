@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Action Selector
+"""BrowserClaw V0.7 — Action Selector
 
 Validates and inspects the brain's decision before it is executed.
 Keeps the raw argmax decision untouched (the brain is frozen), but adds:

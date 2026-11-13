@@ -1,4 +1,4 @@
-"""Launcher for the NEXUS localhost Control Panel.
+"""Launcher for the BrowserClaw localhost Control Panel.
 
 Run with no arguments:
 
@@ -29,7 +29,7 @@ from panel.server import serve  # noqa: E402
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="run_panel.py",
-        description="NEXUS localhost Control Panel",
+        description="BrowserClaw localhost Control Panel",
     )
     parser.add_argument("--host", default="127.0.0.1",
                         help="bind address (default: 127.0.0.1, localhost only)")

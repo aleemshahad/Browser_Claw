@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Action Executor
+"""BrowserClaw V0.7 — Action Executor
 
 Coordinates action execution: brain decides -> executor runs -> verifier checks.
 The executor is the bridge between the brain and the browser adapter.
@@ -23,7 +23,7 @@ from .verifier import ResultVerifier
 from ..brain.v06.inference import V06Brain
 from ..brain.v06.loader import ACTION_NAMES
 
-logger = logging.getLogger('nexus.v07.executor')
+logger = logging.getLogger('BrowserClaw.v07.executor')
 
 # Action indices
 WAIT = 0

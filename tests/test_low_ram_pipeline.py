@@ -41,7 +41,7 @@ def check(name: str, condition: bool, detail: str = "") -> bool:
 # RSS baseline
 # ------------------------------------------------------------------
 print("=" * 60)
-print("NEXUS Low-RAM Pipeline Smoke Test")
+print("BrowserClaw Low-RAM Pipeline Smoke Test")
 print("=" * 60)
 
 start_rss = None
@@ -134,10 +134,10 @@ if workers_ok:
         check("run_cmd returns ok", ok, f"stdout={stdout!r}")
         check("output contains NEXUS_OS_OK", "NEXUS_OS_OK" in stdout, f"stdout={stdout!r}")
 
-        file_result = wos.write_file(str(SNAPSHOT_DIR / "test.txt"), "hello nexus")
+        file_result = wos.write_file(str(SNAPSHOT_DIR / "test.txt"), "hello BrowserClaw")
         check("write_file succeeds", file_result.get("ok"))
         read_result = wos.read_file(str(SNAPSHOT_DIR / "test.txt"))
-        check("read_file returns content", read_result.get("ok") and "hello nexus" in read_result.get("content", ""))
+        check("read_file returns content", read_result.get("ok") and "hello BrowserClaw" in read_result.get("content", ""))
         del_result = wos.delete_path(str(SNAPSHOT_DIR / "test.txt"))
         check("delete_file succeeds", del_result.get("ok"))
 
@@ -203,7 +203,7 @@ if workers_ok:
         bridge = AlertBridge()
         webhook = os.getenv("DISCORD_WEBHOOK_URL", "")
         if webhook:
-            ok = bridge.send_discord(":white_check_mark: NEXUS smoke test OK")
+            ok = bridge.send_discord(":white_check_mark: BrowserClaw smoke test OK")
             check("send_discord with real webhook", ok)
         else:
             check("send_discord skipped (no DISCORD_WEBHOOK_URL)", True, "env var not set")

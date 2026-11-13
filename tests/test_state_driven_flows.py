@@ -436,7 +436,7 @@ def test_daily_prep_is_not_treated_as_a_platform():
 def test_resolve_platforms_excludes_phase_blocks():
     import main
 
-    platforms = main.resolve_platforms(main.load_control("nexus_control.json"))
+    platforms = main.resolve_platforms(main.load_control("browserclaw_control.json"))
     assert platforms, "at least one platform must resolve"
     assert "daily_prep" not in platforms
 

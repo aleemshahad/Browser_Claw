@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from core.sentinel import clear_composer_mounting, note_composer_mounting
 
-logger = logging.getLogger("nexus.semantic_finder")
+logger = logging.getLogger("BrowserClaw.semantic_finder")
 
 COMPOSER_SELECTOR = (
     "[role='textbox'][contenteditable='true'], [role='textbox'], "

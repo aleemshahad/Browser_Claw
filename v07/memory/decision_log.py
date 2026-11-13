@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Decision Log
+"""BrowserClaw V0.7 — Decision Log
 
 Append-only JSONL + human-readable markdown records of every decision step.
 This is what main.py prints AND persists, so a run is fully auditable:

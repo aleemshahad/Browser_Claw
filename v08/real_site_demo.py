@@ -1,4 +1,4 @@
-"""NEXUS V0.8 — Real website test.
+"""BrowserClaw V0.8 — Real website test.
 
 Runs the trained V0.8 brain (greedy) against LIVE public websites to prove it
 can operate a real, unmodified page: the honest observe-encode-decide-execute-
@@ -9,7 +9,7 @@ Usage:
     py v08/real_site_demo.py                    # example.com only
     py v08/real_site_demo.py --site toscrape_next
     py v08/real_site_demo.py --all
-    py v08/real_site_demo.py --windowed --model models/nexus_brain_v08.json
+    py v08/real_site_demo.py --windowed --model models/browserclaw_brain_v08.json
 
 Exit code is 0 only when every requested site solved (honest, no fake output).
 """
@@ -95,7 +95,7 @@ def _dispatch(args):
     manager = BrowserManager(browser_path=args.browser_path,
                              headless=not args.windowed,
                              timeout_sec=args.timeout)
-    print("== NEXUS V0.8 | real website test ==")
+    print("== BrowserClaw V0.8 | real website test ==")
     print(f"   isolated automation port {manager.port} (never 9222)")
     t0 = time.perf_counter()
     adapter = manager.launch()
@@ -182,7 +182,7 @@ def main(argv=None):
                     help="run every real-site mission")
     ap.add_argument("--browser-path", default=None)
     ap.add_argument("--windowed", action="store_true")
-    ap.add_argument("--model", default=str(BASE / "models" / "nexus_brain_v08.json"))
+    ap.add_argument("--model", default=str(BASE / "models" / "browserclaw_brain_v08.json"))
     ap.add_argument("--max-steps", type=int, default=12)
     ap.add_argument("--timeout", type=float, default=10.0)
     ap.add_argument("--quiet", action="store_true")

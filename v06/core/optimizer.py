@@ -1,4 +1,4 @@
-"""NEXUS V0.6 - Adam Optimizer
+"""BrowserClaw V0.6 - Adam Optimizer
 
 Properly implemented Adam (Kingma & Ba 2015) with optional gradient clipping.
 Scratch-built. No external ML frameworks.

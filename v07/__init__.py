@@ -1,1 +1,1 @@
-"""NEXUS V0.7 — Real Browser Integration with DrissionPage"""
+"""BrowserClaw V0.7 — Real Browser Integration with DrissionPage"""

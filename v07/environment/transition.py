@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Transition
+"""BrowserClaw V0.7 — Transition
 
 A single (state, action, reward, next_state) step record shared between the
 environment, the memory, and the decision log. Plain data, no behaviour.

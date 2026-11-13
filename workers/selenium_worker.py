@@ -1,4 +1,4 @@
-"""Real Selenium browser worker for NEXUS.
+"""Real Selenium browser worker for BrowserClaw.
 
 Production execution layer. Wraps the existing browser.chrome_manager.ChromeManager
 singleton (attach-first on debugger port 9222, otherwise auto-launch the
@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-logger = logging.getLogger("nexus.selenium_worker")
+logger = logging.getLogger("BrowserClaw.selenium_worker")
 
 DEFAULT_EVIDENCE_DIR = Path("results/evidence")
 

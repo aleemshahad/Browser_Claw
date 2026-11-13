@@ -1,1 +1,1 @@
-"""NEXUS worker package."""
+"""BrowserClaw worker package."""

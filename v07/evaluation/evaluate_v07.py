@@ -1,4 +1,4 @@
-'''NEXUS V0.7 — Evaluation and Benchmark Suite
+'''BrowserClaw V0.7 — Evaluation and Benchmark Suite
 
 Runs the full V0.7 validation gates and benchmarks.
 
@@ -59,7 +59,7 @@ logging.basicConfig(
     format='[%(asctime)s] %(name)s %(levelname)s: %(message)s',
     datefmt='%H:%M:%S'
 )
-logger = logging.getLogger('nexus.v07.eval')
+logger = logging.getLogger('BrowserClaw.v07.eval')
 
 MAX_STEPS = 20
 
@@ -498,7 +498,7 @@ def run_full_evaluation(verbose: bool = True) -> dict:
     Returns full results dict for reporting.
     """
     # Load brain
-    model_path = os.path.join(BASE, 'models', 'nexus_brain_v06.json')
+    model_path = os.path.join(BASE, 'models', 'browserclaw_brain_v06.json')
     logger.info("Loading V0.6 brain from %s", model_path)
     brain = V06Brain().load(model_path)
     logger.info("Brain loaded: %s", brain)
@@ -624,7 +624,7 @@ def run_full_evaluation(verbose: bool = True) -> dict:
 
 if __name__ == '__main__':
     import argparse
-    parser = argparse.ArgumentParser(description='NEXUS V0.7 Evaluation')
+    parser = argparse.ArgumentParser(description='BrowserClaw V0.7 Evaluation')
     parser.add_argument('--quiet', action='store_true', help='Reduce output')
     args = parser.parse_args()
 

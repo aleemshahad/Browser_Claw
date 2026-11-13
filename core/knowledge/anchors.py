@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-logger = logging.getLogger("nexus.anchors")
+logger = logging.getLogger("BrowserClaw.anchors")
 
 # Repo-root-relative default path (matches directive: config/ui_anchors_cache.json)
 DEFAULT_CACHE_PATH = Path("config/ui_anchors_cache.json")

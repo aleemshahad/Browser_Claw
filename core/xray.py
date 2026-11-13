@@ -9,7 +9,7 @@ import logging
 from pathlib import Path
 from typing import Any, Optional
 
-logger = logging.getLogger("nexus.xray")
+logger = logging.getLogger("BrowserClaw.xray")
 
 DEFAULT_XRAY_PATH = Path("tmp_snapshots/xray.jpg")
 

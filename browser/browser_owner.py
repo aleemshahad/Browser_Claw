@@ -1,4 +1,4 @@
-"""Single serialized owner of the one NEXUS automation tab.
+"""Single serialized owner of the one BrowserClaw automation tab.
 
 Rule from the architecture: workers never drive the browser independently,
 and one active automation task at a time. That rule needs an enforcer, not a
@@ -38,7 +38,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Dict, Optional
 
-logger = logging.getLogger("nexus.browser_owner")
+logger = logging.getLogger("BrowserClaw.browser_owner")
 
 # How many times ensure_session() will try to re-establish before it fails.
 _MAX_RECONNECT_ATTEMPTS = 3

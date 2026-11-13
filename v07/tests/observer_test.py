@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Observer Test
+"""BrowserClaw V0.7 — Observer Test
 
 Checks that BrowserObserver produces a corrected BrowserState + evidence for
 the real page: text similarity, aria similarity, visibility, clickability and

@@ -1,4 +1,4 @@
-"""NEXUS V0.6 — Model Loader for V0.7
+"""BrowserClaw V0.6 — Model Loader for V0.7
 
 Loads a frozen V0.6 Dueling DQN from JSON and wraps it for inference.
 DO NOT modify the learning algorithm.
@@ -49,7 +49,7 @@ def load_model(model_path: str) -> DuelingQNetwork:
     """Load a frozen V0.6 model from JSON.
 
     Args:
-        model_path: Path to nexus_brain_v06.json
+        model_path: Path to browserclaw_brain_v06.json
 
     Returns:
         DuelingQNetwork with loaded weights
@@ -106,4 +106,4 @@ def get_default_model_path() -> str:
     """Return the default model path relative to the project root."""
     base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__)))))
-    return os.path.join(base, 'models', 'nexus_brain_v06.json')
+    return os.path.join(base, 'models', 'browserclaw_brain_v06.json')

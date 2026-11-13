@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Exit-Code Test (P2)
+"""BrowserClaw V0.7 — Exit-Code Test (P2)
 
 `python main.py` must return 0 only when EVERY requested mission solved.
 A single unsolved mission (or an all-error run) -> exit code 1.

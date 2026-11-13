@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Result Verifier
+"""BrowserClaw V0.7 — Result Verifier
 
 The verifier determines if an action achieved its intended goal.
 This is separate from whether the action executed without errors.
@@ -20,7 +20,7 @@ from .adapter import (
     VerificationResult, VerificationStatus, ExecutionResult
 )
 
-logger = logging.getLogger('nexus.v07.verifier')
+logger = logging.getLogger('BrowserClaw.v07.verifier')
 
 WAIT = 0
 SEARCH_TEXT = 1

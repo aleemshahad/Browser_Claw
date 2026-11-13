@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Real Browser Environment
+"""BrowserClaw V0.7 — Real Browser Environment
 
 Runs one mission against the real browser via the frozen V0.6 brain:
 
@@ -35,7 +35,7 @@ from ..recovery.retry_manager import RetryManager
 from .reward_engine import RewardEngine
 from .transition import Transition
 
-logger = logging.getLogger("nexus.v07.env")
+logger = logging.getLogger("BrowserClaw.v07.env")
 
 WAIT, SEARCH_TEXT, SEARCH_ARIA, SCROLL, REFIND_ELEMENT = 0, 1, 2, 3, 4
 

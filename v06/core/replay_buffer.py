@@ -1,4 +1,4 @@
-"""NEXUS V0.6 - Replay Buffers
+"""BrowserClaw V0.6 - Replay Buffers
 
 Standard uniform replay and Prioritized Experience Replay (PER) with sum-tree.
 Scratch-built. No external ML frameworks.

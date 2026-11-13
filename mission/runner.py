@@ -32,7 +32,7 @@ from skills.platforms import url_for_platform
 from skills.registry import default_registry
 from workers.selenium_worker import SeleniumWorker
 
-logger = logging.getLogger("nexus.mission")
+logger = logging.getLogger("BrowserClaw.mission")
 
 _TERMINAL = (COMPLETED, FAILED, BLOCKED, NOT_VERIFIED, SIMULATED, SKIPPED, CANCELLED)
 
@@ -136,7 +136,7 @@ class MissionRunner:
         resume_info = build_resume_state(cp, completed_ids)
         logger.info("[RECOVERY] Resuming from checkpoint: task=%s step=%s",
                     resume_info["resume_from"], resume_info["step"])
-        print(f"[NEXUS RECOVERY] Resuming from interrupted state: Task {resume_info['resume_from']} at Step {resume_info['step']}")
+        print(f"[BrowserClaw RECOVERY] Resuming from interrupted state: Task {resume_info['resume_from']} at Step {resume_info['step']}")
         return resume_info
 
     # ------------------------------------------------------------------

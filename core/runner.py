@@ -25,7 +25,7 @@ Modes::
 
     python -m core.runner --platform facebook --type "hi" --publish
         Additionally click the cached submit button. CONSEQUENTIAL: refused
-        unless nexus_control.json policy allows it and an approval exists.
+        unless browserclaw_control.json policy allows it and an approval exists.
 
 Exit codes: 0 ok, 2 no reusable tab, 3 session not authenticated,
 4 policy denied, 5 required cached anchor missing.
@@ -50,7 +50,7 @@ from core.audit import (
 )
 from core.knowledge.anchors import AnchorCache, DEFAULT_CACHE_PATH
 
-logger = logging.getLogger("nexus.runner")
+logger = logging.getLogger("BrowserClaw.runner")
 
 EXIT_OK = 0
 EXIT_NO_TAB = 2
@@ -326,9 +326,9 @@ async def run(platform: str, text: str = "", media: str = "",
         if text or media or publish:
             policy = None
             if publish:
-                from core.control_loader import load_nexus_control
+                from core.control_loader import load_browserclaw_control
                 from core.policy import policy_from_control
-                policy = policy_from_control(load_nexus_control())
+                policy = policy_from_control(load_browserclaw_control())
             flow_ok = await runner.run_flow(
                 anchors, text=text, media=media, publish=publish,
                 policy=policy)

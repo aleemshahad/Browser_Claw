@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NEXUS Control Panel</title>
+<title>BrowserClaw Control Panel</title>
 <style>
   /* System fonts only. No webfont download: this has to feel instant on a
      low-end machine and work with no internet connection. */
@@ -81,7 +81,7 @@
 <body>
 
 <header>
-  <h1>NEXUS Control Panel</h1>
+  <h1>BrowserClaw Control Panel</h1>
   <span class="sub">edits the real config &mdash; no simulation</span>
   <span style="flex:1"></span>
   <button class="ghost" id="btnRefresh">Refresh status</button>
@@ -109,9 +109,9 @@
 
   <div class="card">
     <h2>CONFIG FILE ON DISK</h2>
-    <p class="blurb">The exact JSON NEXUS reads. Use this to confirm a save landed.</p>
+    <p class="blurb">The exact JSON BrowserClaw reads. Use this to confirm a save landed.</p>
     <select id="fileSel">
-      <option value="nexus_control">nexus_control.json</option>
+      <option value="browserclaw_control">browserclaw_control.json</option>
       <option value="persona">config/persona.json</option>
       <option value="default_config">config/default_config.json</option>
     </select>
@@ -576,7 +576,7 @@ async function refreshStatus() {
   box.appendChild(stat("TODAY'S PLATFORMS", pub || "none planned yet", allDone));
 
   const c = r.control || {};
-  box.appendChild(stat("CONFIG AS READ BY NEXUS",
+  box.appendChild(stat("CONFIG AS READ BY BrowserClaw",
     "enabled=" + c["runtime.enabled"] + " loop=" + c["runtime.loop"] +
     " dry_run=" + c["social_settings.dry_run"] + " port=" + c["browser.port"], true));
 

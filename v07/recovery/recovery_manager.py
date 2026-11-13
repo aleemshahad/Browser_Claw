@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Recovery Manager
+"""BrowserClaw V0.7 — Recovery Manager
 
 Produces human-legible recovery HINTS for each failure kind. These are
 logged per step (never force-injected), giving the run an auditable trail

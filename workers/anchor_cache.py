@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-logger = logging.getLogger("nexus.anchor_cache")
+logger = logging.getLogger("BrowserClaw.anchor_cache")
 
 DEFAULT_CACHE_PATH = Path("config/ui_anchors_cache.json")
 DEFAULT_MAX_AGE_SEC = 3600 * 24          # evict entries older than 24h

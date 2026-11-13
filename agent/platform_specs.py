@@ -1,4 +1,4 @@
-"""Per-platform browser specs for the NEXUS v09 autonomous loop.
+"""Per-platform browser specs for the BrowserClaw v09 autonomous loop.
 
 Each platform entry owns the selectors and behavior the supervisor needs:
   - `url`      : home page to open when no tab exists yet

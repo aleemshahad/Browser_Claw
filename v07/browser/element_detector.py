@@ -1,7 +1,7 @@
-"""NEXUS V0.7 — Element Detector
+"""BrowserClaw V0.7 — Element Detector
 
 Finds the mission target element in the REAL browser DOM and measures its
-state. This replaces the weak global `[data-nexus-target]` checks in the
+state. This replaces the weak global `[data-BrowserClaw-target]` checks in the
 original adapter with a per-element, evidence-based scan.
 
 Every feature the state encoder consumes has a documented source:

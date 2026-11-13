@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Browser Observer
+"""BrowserClaw V0.7 — Browser Observer
 
 Observes the real browser page and produces:
   1) a populated BrowserState (raw observation)

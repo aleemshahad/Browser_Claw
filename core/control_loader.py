@@ -1,6 +1,6 @@
 """Config-driven autopilot loader.
 
-Loads nexus_control.json, validates its schema, resolves Discord webhook from
+Loads browserclaw_control.json, validates its schema, resolves Discord webhook from
 the environment variable named in discord.webhook_env, and merges browser paths
 so ChromeManager can read them directly.
 """
@@ -78,32 +78,32 @@ def _deep_merge(base: Dict, override: Dict) -> Dict:
     return result
 
 
-def load_nexus_control(config_path: Optional[Path] = None) -> Dict[str, Any]:
-    """Load nexus_control.json, deep-merge with defaults, validate, return dict.
+def load_browserclaw_control(config_path: Optional[Path] = None) -> Dict[str, Any]:
+    """Load browserclaw_control.json, deep-merge with defaults, validate, return dict.
 
     Returns an empty dict (plus defaults) when the file is missing or invalid,
     so the system stays functional without a control file present.
     """
     if config_path is None:
         candidates = [
-            Path(__file__).resolve().parents[1] / "nexus_control.json",
-            Path.cwd() / "nexus_control.json",
+            Path(__file__).resolve().parents[1] / "browserclaw_control.json",
+            Path.cwd() / "browserclaw_control.json",
         ]
         for p in candidates:
             if p.is_file():
                 config_path = p
                 break
         if config_path is None:
-            logger.info("nexus_control.json not found — running with defaults")
+            logger.info("browserclaw_control.json not found — running with defaults")
             return dict(_DEFAULTS)
 
     try:
         raw = json.loads(config_path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        logger.warning("nexus_control.json not found at %s — using defaults", config_path)
+        logger.warning("browserclaw_control.json not found at %s — using defaults", config_path)
         return dict(_DEFAULTS)
     except json.JSONDecodeError as exc:
-        logger.error("nexus_control.json parse error: %s", exc)
+        logger.error("browserclaw_control.json parse error: %s", exc)
         return dict(_DEFAULTS)
 
     merged = _deep_merge(_DEFAULTS, raw)
@@ -170,7 +170,7 @@ def resolve_discord_webhook(cfg: Dict[str, Any]) -> str:
 
 
 def apply_browser_config_to_chrome_manager(cfg: Dict[str, Any]) -> None:
-    """Update the ChromeManager singleton with paths from nexus_control.json.
+    """Update the ChromeManager singleton with paths from browserclaw_control.json.
 
     Must be called before ChromeManager.launch() is invoked.
     """

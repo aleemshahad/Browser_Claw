@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Mission Planner
+"""BrowserClaw V0.7 — Mission Planner
 
 Turns a Mission into the ActionContext the browser/observer consume, and
 decides whether the current observation satisfies the mission (goal met).

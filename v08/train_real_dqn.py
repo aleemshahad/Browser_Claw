@@ -1,4 +1,4 @@
-"""NEXUS V0.8 — Online DQN Training on the Real Browser
+"""BrowserClaw V0.8 — Online DQN Training on the Real Browser
 
 Trains a Dueling DQN (same 13->[24,24]->dueling(1+5) architecture as V0.6,
 1,086 params) by running episodes LIVE in real Chromium via the V0.7
@@ -19,14 +19,14 @@ Eval
 ----
 Every `--eval-every` episodes, the greedy policy is run on all 10 missions in
 the real browser with epsilon=0. `--target-acc 1.0` sets the solve-rate to
-stop at (e.g. 1.0 = 10/10). The best model is saved to models/nexus_brain_v08.json.
+stop at (e.g. 1.0 = 10/10). The best model is saved to models/browserclaw_brain_v08.json.
 The saved JSON uses the V0.6 schema, so it is loadable by main.py and the
-v07 loader (`py main.py --policy brain --model models/nexus_brain_v08.json`).
+v07 loader (`py main.py --policy brain --model models/browserclaw_brain_v08.json`).
 
 Usage:
     python v08/train_real_dqn.py                  # 400 episodes, eval every 50
     python v08/train_real_dqn.py --episodes 800 --eval-every 25
-    python v08/train_real_dqn.py --from-model models/nexus_brain_v08.json
+    python v08/train_real_dqn.py --from-model models/browserclaw_brain_v08.json
 """
 
 import argparse
@@ -215,8 +215,8 @@ def main(argv=None):
     ap.add_argument("--epsilon-decay", type=float, default=0.99)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--from-model", default=None,
-                    help="warm-start weights (default: frozen nexus_brain_v06.json)")
-    ap.add_argument("--out", default=str(BASE / "models" / "nexus_brain_v08.json"))
+                    help="warm-start weights (default: frozen browserclaw_brain_v06.json)")
+    ap.add_argument("--out", default=str(BASE / "models" / "browserclaw_brain_v08.json"))
     ap.add_argument("--windowed", action="store_true")
     ap.add_argument("--groq-feedback", action="store_true",
                     help="ask Groq to review metrics at evaluation checkpoints")
@@ -230,7 +230,7 @@ def main(argv=None):
     os.makedirs(BASE / "results" / "decisions", exist_ok=True)
 
     if not args.from_model:
-        args.from_model = str(BASE / "models" / "nexus_brain_v06.json")
+        args.from_model = str(BASE / "models" / "browserclaw_brain_v06.json")
 
     trainer = DQNTrainer(lr=args.lr, gamma=args.gamma, batch_size=args.batch_size,
                          buffer_size=args.buffer, tuf=args.tuf, seed=args.seed,

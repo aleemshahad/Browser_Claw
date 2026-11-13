@@ -298,7 +298,7 @@ def test_a_halt_reverts_config_but_never_the_task_ledger(tmp_path, monkeypatch):
     """Rolling back a COMPLETED task would republish a real post."""
     import main as nexus_main
 
-    config = tmp_path / "nexus_control.json"
+    config = tmp_path / "browserclaw_control.json"
     config.write_text('{"runtime": {"loop": true}}', encoding="utf-8")
     tasks = tmp_path / "tasks.json"
     tasks.write_text('[{"id": "publish-facebook", "status": "COMPLETED"}]',

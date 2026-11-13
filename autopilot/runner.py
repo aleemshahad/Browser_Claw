@@ -1,6 +1,6 @@
-"""AutopilotRunner — reads nexus_control.json, starts enabled modules, loops.
+"""AutopilotRunner — reads browserclaw_control.json, starts enabled modules, loops.
 
-Primary entry point for NEXUS: edit nexus_control.json toggles then run
+Primary entry point for BrowserClaw: edit browserclaw_control.json toggles then run
 `python main.py`. No interactive prompts.
 """
 
@@ -13,11 +13,11 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-logger = logging.getLogger("nexus.autopilot")
+logger = logging.getLogger("BrowserClaw.autopilot")
 
 
 class AutopilotRunner:
-    """Drives enabled autopilot modules in a loop governed by nexus_control.json."""
+    """Drives enabled autopilot modules in a loop governed by browserclaw_control.json."""
 
     def __init__(self, config: Dict[str, Any]):
         self._cfg = config
@@ -83,8 +83,8 @@ class AutopilotRunner:
         """Start the autopilot loop. Blocks until stop() is called or SIGINT."""
         self._running = True
         self._agent.start()
-        logger.info("NEXUS Autopilot started — %d module(s) enabled", self._enabled_count)
-        print("NEXUS AUTOPILOT RUNNING")
+        logger.info("BrowserClaw Autopilot started — %d module(s) enabled", self._enabled_count)
+        print("BrowserClaw AUTOPILOT RUNNING")
         print(f"  Modules : {list(self._modules.keys())}")
         print(f"  Loop    : {'on' if self._cfg.get('runtime', {}).get('loop', True) else 'off'}")
         print(f"  Tick    : {self._cfg.get('runtime', {}).get('tick_seconds', 10)}s")
@@ -94,7 +94,7 @@ class AutopilotRunner:
             self._run_loop()
         except KeyboardInterrupt:
             logger.info("KeyboardInterrupt received — stopping autopilot")
-            print("\n[NEXUS] Interrupted by user.")
+            print("\n[BrowserClaw] Interrupted by user.")
         finally:
             self.stop()
 
@@ -106,7 +106,7 @@ class AutopilotRunner:
         except Exception as exc:
             logger.warning("Agent stop error: %s", exc)
         logger.info("Autopilot stopped")
-        print("[NEXUS] Autopilot stopped.")
+        print("[BrowserClaw] Autopilot stopped.")
 
     # ------------------------------------------------------------------
     # Main loop
@@ -123,7 +123,7 @@ class AutopilotRunner:
 
             if snap.get("escalation_pending") and self._pause_on_escalation:
                 logger.info("Escalation pending — autopilot paused (pause_on_escalation=true)")
-                print(f"[NEXUS] ESCALATION ACTIVE — paused. Summary: {snap.get('escalation_summary', '')}")
+                print(f"[BrowserClaw] ESCALATION ACTIVE — paused. Summary: {snap.get('escalation_summary', '')}")
                 if self._alert_on_failure and self._discord_webhook:
                     self._send_alert("Escalation Paused", snap.get("escalation_summary", "unknown"))
                 time.sleep(tick_sec)
@@ -147,7 +147,7 @@ class AutopilotRunner:
             total_actions = snap.get("total_actions", 0)
             phase = snap.get("phase", "IDLE")
             mode = snap.get("current_mode", "IDLE")
-            print(f"[NEXUS] tick #{iteration} phase={phase} mode={mode} actions={total_actions}")
+            print(f"[BrowserClaw] tick #{iteration} phase={phase} mode={mode} actions={total_actions}")
 
             if not do_loop:
                 break

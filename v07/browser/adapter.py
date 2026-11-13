@@ -1,4 +1,4 @@
-"""NEXUS V0.7 - Browser Adapter Abstract Interface
+"""BrowserClaw V0.7 - Browser Adapter Abstract Interface
 
 Defines the contract for browser control adapters.
 The V0.6 brain NEVER imports this directly.

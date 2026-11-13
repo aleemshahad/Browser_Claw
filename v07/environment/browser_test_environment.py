@@ -1,4 +1,4 @@
-'''NEXUS V0.7 — Browser Test Environment Manager
+'''BrowserClaw V0.7 — Browser Test Environment Manager
 
 Manages the local HTML test environment.
 Simulates browser behavior for each scenario WITHOUT requiring a real browser.

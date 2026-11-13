@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Failure Detector
+"""BrowserClaw V0.7 — Failure Detector
 
 Classifies WHY a step did not achieve the goal, from the evidence + action.
 Used by the environment to decide when to stop (terminal) and what hint to log.

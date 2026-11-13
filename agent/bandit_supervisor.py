@@ -1,4 +1,4 @@
-"""Contextual Bandit Supervisor for NEXUS v09.
+"""Contextual Bandit Supervisor for BrowserClaw v09.
 
 Wires the scratch-built Contextual Bandit to supervise CDP execution.
 On atomic step failure, encodes a state vector, selects a recovery
@@ -25,7 +25,7 @@ from core.knowledge.local_explorer import explore, explore_once, RESCUE_INTENTS
 from core.xray import capture_xray
 from schema.contracts import ActionContract, AtomicStep, RecoveryArm, BanditDecision
 
-logger = logging.getLogger("nexus.bandit")
+logger = logging.getLogger("BrowserClaw.bandit")
 
 # Discrete action arms for recovery
 ARMS = RecoveryArm.all()

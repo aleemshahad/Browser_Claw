@@ -374,7 +374,7 @@ async def test_password_challenge_logs_manual_marker(temp_cache, temp_status,
                               onboard=True, popup_wait_sec=0.05,
                               poll_sec=0.01)
     import logging
-    with caplog.at_level(logging.WARNING, logger="nexus.audit"):
+    with caplog.at_level(logging.WARNING, logger="BrowserClaw.audit"):
         rec = await auditor.audit_platform("quora", PLATFORMS["quora"])
     assert rec["auth_method"] == "manual_required"
     assert MANUAL_PREFIX in caplog.text

@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core.conditions import canonical_condition_name, get_condition, known_condition_names
 
-logger = logging.getLogger("nexus.intents")
+logger = logging.getLogger("BrowserClaw.intents")
 
 # The high-level actions a user may write. Kept short on purpose: a vocabulary
 # nobody can remember is a vocabulary nobody uses.

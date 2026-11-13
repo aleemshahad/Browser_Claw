@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Retry Manager
+"""BrowserClaw V0.7 — Retry Manager
 
 Keeps per-action retry budgets and backoff for flaky real-browser calls.
 Never changes the brain's decision; it only protects against network/JS noise.

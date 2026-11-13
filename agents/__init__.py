@@ -1,4 +1,4 @@
-"""Agents package — NEXUS agent lifecycle components."""
+"""Agents package — BrowserClaw agent lifecycle components."""
 
 
 def __getattr__(name: str):

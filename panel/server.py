@@ -1,4 +1,4 @@
-"""Stdlib HTTP server for the NEXUS Control Panel.
+"""Stdlib HTTP server for the BrowserClaw Control Panel.
 
 Why `http.server` and not Flask:
 
@@ -27,7 +27,7 @@ from urllib.parse import urlparse
 
 from panel import config_store
 
-logger = logging.getLogger("nexus.panel")
+logger = logging.getLogger("BrowserClaw.panel")
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -131,14 +131,14 @@ class PanelHandler(BaseHTTPRequestHandler):
         })
 
     def _get_file(self) -> None:
-        """Read a config file back exactly as NEXUS reads it.
+        """Read a config file back exactly as BrowserClaw reads it.
 
         Read-only and limited to a fixed set of names, so this cannot become a
         path traversal.
         """
         name = self._query().get("name", "")
         target = {
-            "nexus_control": config_store.NEXUS_CONTROL,
+            "browserclaw_control": config_store.BROWSERCLAW_CONTROL,
             "persona": config_store.PERSONA_FILE,
             "default_config": config_store.DEFAULT_CONFIG,
         }.get(name)
@@ -225,7 +225,7 @@ def serve(host: str = "127.0.0.1", port: int = 8770) -> None:
     httpd = ThreadingHTTPServer((host, port), PanelHandler)
     httpd.daemon_threads = True
     shown = "localhost" if host in ("127.0.0.1", "") else host
-    print(f"NEXUS Control Panel -> http://{shown}:{port}/")
+    print(f"BrowserClaw Control Panel -> http://{shown}:{port}/")
     print("  loads and writes the real config; Ctrl+C to stop")
     try:
         httpd.serve_forever()

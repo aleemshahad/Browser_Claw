@@ -1,6 +1,6 @@
 """Encode real Selenium observations into the frozen V0.6 13-feature state.
 
-The frozen brain (models/nexus_brain_v06.json) was trained on a fixed
+The frozen brain (models/browserclaw_brain_v06.json) was trained on a fixed
 13-feature vector. This encoder maps observations produced by the real
 SeleniumWorker onto exactly that feature order, using the same saturation
 constants as the original encoder. It is read-only integration wiring: the

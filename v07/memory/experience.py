@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Experience Record
+"""BrowserClaw V0.7 — Experience Record
 
 A normalized record of one completed step + its outcome, for audit files.
 Distinct from Transition (loop-internal) in that experiences are the

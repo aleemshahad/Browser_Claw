@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Integration Test
+"""BrowserClaw V0.7 — Integration Test
 
 Runs the FULL real-browser loop (observe -> encode -> decide -> execute ->
 reward) against the real Chromium + test page with honest goal detection:

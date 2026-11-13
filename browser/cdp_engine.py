@@ -1,4 +1,4 @@
-"""Native WebSocket CDP (Chrome DevTools Protocol) engine for NEXUS v09.
+"""Native WebSocket CDP (Chrome DevTools Protocol) engine for BrowserClaw v09.
 
 Zero-overhead async Chrome DevTools client using the `websockets` library.
 Attaches to Chrome on port 9222 (headed UI, real profile). No Selenium,
@@ -28,7 +28,7 @@ import websockets
 
 from core.conditions import resolve as resolve_condition
 
-logger = logging.getLogger("nexus.cdp")
+logger = logging.getLogger("BrowserClaw.cdp")
 
 CDP_HOST = "127.0.0.1"
 CDP_PORT = 9222
@@ -45,7 +45,7 @@ POLL_INTERVAL_MS = 250
 # Anchored to the repo root, not the CWD, for the same reason
 # bridge/gemini_session.py anchors its state file: the worker can be started
 # from anywhere, and a relative path would silently fall back to 9222.
-CONTROL_FILE = Path(__file__).resolve().parent.parent / "nexus_control.json"
+CONTROL_FILE = Path(__file__).resolve().parent.parent / "browserclaw_control.json"
 
 # Chrome does not always bind the debugger port on IPv4. A stock install
 # started from the taskbar listens on ::1 only, and 127.0.0.1 then refuses the
@@ -57,7 +57,7 @@ _RESOLVED_BASE: Optional[str] = None
 
 
 def configured_port() -> int:
-    """Read `browser.port` from nexus_control.json, defaulting to 9222.
+    """Read `browser.port` from browserclaw_control.json, defaulting to 9222.
 
     Without this the port in the control file was decorative: the engine always
     dialled the hardcoded 9222, so editing the config appeared to work and then

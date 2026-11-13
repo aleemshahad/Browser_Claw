@@ -1,7 +1,7 @@
 """Honest skill handlers for the real-browser production runtime.
 
 External repo integration: E:\\Social_media_Automation\\ (post_facebook.py,
-text_generator.py, image_generator.py) and E:\\Nexus-vedio_poster\\
+text_generator.py, image_generator.py) and E:\\BrowserClaw-vedio_poster\\
 are on sys.path via _EXT_REPOS. Lazy imports keep module load fast.
 """
 
@@ -21,7 +21,7 @@ from skills.platforms import domain_for_url, url_for_platform
 # ---------------------------------------------------------------------------
 _EXT_REPOS = [
     r"E:\Social_media_Automation",
-    r"E:\Nexus-vedio_poster",
+    r"E:\BrowserClaw-vedio_poster",
 ]
 for _repo in _EXT_REPOS:
     if _repo not in sys.path:
@@ -49,7 +49,7 @@ _HAS_GROQ_API = False  # Groqapisetting OpenAI() hangs on import
 _HAS_FLOW_AUTOMATION = _find_ext("flow_automation")
 _HAS_PYAUTOGUI = _find_ext("pipeline_pyautogui")
 
-logger = logging.getLogger("nexus.handlers")
+logger = logging.getLogger("BrowserClaw.handlers")
 
 COMPLETED = "COMPLETED"
 FAILED = "FAILED"

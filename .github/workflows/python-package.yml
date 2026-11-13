@@ -1,4 +1,4 @@
-# Lint, test, and invariant checks for NEXUS.
+# Lint, test, and invariant checks for BrowserClaw.
 #
 # Design notes, each of which cost a real bug to learn:
 #
@@ -12,7 +12,7 @@
 # * 3.12 is included because that is what the publisher actually runs on. 3.9
 #   and 3.10 are deliberately absent: the live path uses PEP 604 annotations
 #   (`str | None`), which is a SyntaxError there.
-# * Research dirs v01-v08 are compiled and hard-linted. They were skipped for
+# * Research dirs v06-v08 are compiled and hard-linted. They were skipped for
 #   years, which is how a file whose first line was a markdown title instead of
 #   a docstring and an `np.array()` call with no numpy import both survived.
 
@@ -37,7 +37,7 @@ env:
   # in any of them passed CI.
   TARGETS: >-
     main.py run_panel.py agent agents autopilot browser bridge core mission
-    panel schema skills workers v01 v02 v03 v031 v04 v05 v06 v07 v08
+    panel schema skills workers v06 v07 v08
 
 jobs:
   lint-and-test:
@@ -116,7 +116,7 @@ jobs:
         import json, pathlib, sys
 
         files = [
-            "nexus_control.json",
+            "browserclaw_control.json",
             "config/flows.json",
             "config/persona.json",
             "config/strategy.json",
@@ -145,7 +145,7 @@ jobs:
 
     - name: No live credentials committed
       run: |
-        # A webhook in nexus_control.json is the one secret this project is
+        # A webhook in browserclaw_control.json is the one secret this project is
         # explicitly told never to write; it belongs in the environment.
         python - <<'PY'
         import pathlib, re, sys

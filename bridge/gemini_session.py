@@ -1,4 +1,4 @@
-"""Gemini bridge for the NEXUS v09 two-tab pipeline.
+"""Gemini bridge for the BrowserClaw v09 two-tab pipeline.
 
 Stage 2 of the flow: attach to the already-open Gemini tab on port 9222,
 type a prompt, wait for the streamed answer to settle, extract the clean
@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from browser.cdp_engine import CDPEngine, find_page_target
 
-logger = logging.getLogger("nexus.gemini")
+logger = logging.getLogger("BrowserClaw.gemini")
 
 GEMINI_URL_HINT = "gemini.google.com"
 # Anchored to the repo root, not the working directory. The continuous worker
@@ -263,7 +263,7 @@ def build_prompt(strategy: Optional[Dict[str, Any]] = None,
     """
     strategy = strategy if strategy is not None else load_strategy()
     role = (strategy.get("agent_directives", {}) or {}).get(
-        "role", "Growth & Automation Lead for Nexus Automation"
+        "role", "Growth & Automation Lead for BrowserClaw Automation"
     )
     audience = (strategy.get("target_audience", {}) or {}).get(
         "primary", "Digital Marketing Agencies, SEO Agency Owners, and E-commerce Founders"
@@ -861,7 +861,7 @@ _FIND_DOWNLOAD_JS = """
       // element whose own click handler may not be the one that downloads.
       const native = nodes.filter(n => n.tagName === 'BUTTON');
       const target = (native.length ? native : nodes)[(native.length ? native : nodes).length - 1];
-      target.setAttribute('data-nexus-download', '1');
+      target.setAttribute('data-BrowserClaw-download', '1');
       return JSON.stringify({
         found: true,
         tag: target.tagName,
@@ -892,7 +892,7 @@ async def _click_download_control(engine: CDPEngine, before_count: int,
                 # The hover-revealed download control only exists in the
                 # foreground, so re-focus before clicking it.
                 await engine.bring_to_front()
-                clicked = await engine.click_js("[data-nexus-download]")
+                clicked = await engine.click_js("[data-BrowserClaw-download]")
                 info["clicked"] = bool(clicked)
                 logger.info(
                     "Banner download control found: <%s> %r (clicked=%s)",

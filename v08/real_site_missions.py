@@ -1,4 +1,4 @@
-"""NEXUS V0.8 — Real public-website missions.
+"""BrowserClaw V0.8 — Real public-website missions.
 
 Missions that run the trained brain against LIVE public pages (no setup_js:
 the page is already the scenario). Each mission targets a real element by its

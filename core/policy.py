@@ -2,7 +2,7 @@
 
 Why this module exists
 ----------------------
-`nexus_control.json` declared `dry_run` and a circuit breaker, and both were
+`browserclaw_control.json` declared `dry_run` and a circuit breaker, and both were
 honoured. Neither of them is a *policy*. A circuit breaker stops the worker after
 three failures, which is a reaction to breakage. `dry_run` is a single global
 switch. Between them there was no way to express the questions that actually
@@ -54,7 +54,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-logger = logging.getLogger("nexus.policy")
+logger = logging.getLogger("BrowserClaw.policy")
 
 # ---------------------------------------------------------------------------
 # Risk vocabulary
@@ -210,7 +210,7 @@ class KillSwitch:
                 {
                     "engaged_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                     "note": (
-                        "Delete this file to let NEXUS run consequential "
+                        "Delete this file to let BrowserClaw run consequential "
                         "actions again. Nothing else re-enables it."
                     ),
                 },
@@ -592,7 +592,7 @@ def validate_policy_block(block: Any, where: str = "policy") -> Dict[str, Any]:
 def policy_from_control(control: Dict[str, Any],
                         kill_switch_path: Optional[Path] = None,
                         approvals_path: Optional[Path] = None) -> Policy:
-    """Build a `Policy` from a parsed nexus_control.json.
+    """Build a `Policy` from a parsed browserclaw_control.json.
 
     `social_settings.dry_run` is folded in because operators set it there and
     because it is the one switch that must not be able to disagree with itself: a

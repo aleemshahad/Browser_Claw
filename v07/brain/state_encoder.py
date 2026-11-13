@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — State Encoder
+"""BrowserClaw V0.7 — State Encoder
 
 Encodes (browser observation, element evidence, mission context) into the
 exact 13-feature vector the frozen V0.6 brain was trained on.

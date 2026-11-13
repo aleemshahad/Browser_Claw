@@ -1,8 +1,8 @@
-"""NEXUS localhost Control Panel.
+"""BrowserClaw localhost Control Panel.
 
-A dependency-free configuration front end for the existing NEXUS codebase.
+A dependency-free configuration front end for the existing BrowserClaw codebase.
 
-This package deliberately owns *nothing* about NEXUS behaviour. It reads and
+This package deliberately owns *nothing* about BrowserClaw behaviour. It reads and
 writes the same configuration files the real agent already consumes, so a change
 made here changes what `python main.py` does. No simulation, no shadow config.
 

@@ -1,4 +1,4 @@
-"""Modal Sentinel & Fast State Vector for NEXUS v09.
+"""Modal Sentinel & Fast State Vector for BrowserClaw v09.
 
 Out-of-band watchdog that prevents bot stalls by detecting and
 dismissing browser modals/popups. Also encodes the current browser
@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from browser.cdp_engine import CDPEngine
 
-logger = logging.getLogger("nexus.sentinel")
+logger = logging.getLogger("BrowserClaw.sentinel")
 
 # How long a compose dialog is given to finish mounting before the Sentinel is
 # allowed to treat it as a nuisance popup.

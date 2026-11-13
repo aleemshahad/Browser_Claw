@@ -1,4 +1,4 @@
-"""TinyBrainAgent — central event-driven decision layer for NEXUS."""
+"""TinyBrainAgent — central event-driven decision layer for BrowserClaw."""
 
 import argparse
 import logging
@@ -266,7 +266,7 @@ class TinyBrainAgent(BaseAgent):
             from workers.alert_bridge import AlertBridge
             bridge = AlertBridge(discord_webhook_url=webhook)
             ok = bridge.send_discord(
-                "**[NEXUS] TinyBrain Discord test**\n\n"
+                "**[BrowserClaw] TinyBrain Discord test**\n\n"
                 "Manual Discord test from TinyBrainAgent. "
                 "If you see this message, webhook wiring is working correctly."
             )
@@ -284,7 +284,7 @@ class TinyBrainAgent(BaseAgent):
 def _main_cli():
     """CLI entry-point for standalone use (python -m agents.tiny_brain_agent ...)."""
     ap = argparse.ArgumentParser(prog="agents.tiny_brain_agent",
-                                  description="NEXUS TinyBrain Agent CLI")
+                                  description="BrowserClaw TinyBrain Agent CLI")
     ap.add_argument("--test-discord", action="store_true",
                     help="Run one-shot Discord webhook test and exit")
     ap.add_argument("--mode", default="IDLE", choices=list(MODES),

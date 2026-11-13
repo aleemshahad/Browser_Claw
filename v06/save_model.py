@@ -18,7 +18,7 @@ result = train_dqn(cfg, 42, verbose=False)
 net = result['network']
 
 # Save
-mpath = os.path.join(BASE, 'models', 'nexus_brain_v06.json')
+mpath = os.path.join(BASE, 'models', 'browserclaw_brain_v06.json')
 os.makedirs(os.path.dirname(mpath), exist_ok=True)
 data = {}
 weights, biases = net.get_parameters()

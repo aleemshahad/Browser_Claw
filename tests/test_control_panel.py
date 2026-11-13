@@ -38,7 +38,7 @@ if str(BASE) not in sys.path:
     sys.path.insert(0, str(BASE))
 
 CONFIG_FILES = (
-    "nexus_control.json",
+    "browserclaw_control.json",
     "config/persona.json",
     "config/default_config.json",
     "config/strategy.json",
@@ -57,7 +57,7 @@ def sandbox(tmp_path, monkeypatch):
 
     from panel import config_store as cs
 
-    monkeypatch.setattr(cs, "NEXUS_CONTROL", tmp_path / "nexus_control.json")
+    monkeypatch.setattr(cs, "BROWSERCLAW_CONTROL", tmp_path / "browserclaw_control.json")
     monkeypatch.setattr(cs, "PERSONA_FILE", tmp_path / "config" / "persona.json")
     monkeypatch.setattr(cs, "DEFAULT_CONFIG", tmp_path / "config" / "default_config.json")
     monkeypatch.setattr(cs, "STRATEGY_FILE", tmp_path / "config" / "strategy.json")
@@ -105,12 +105,12 @@ def test_role_skills_match_role_manager(sandbox):
 
 
 def test_invalid_value_is_rejected_and_nothing_is_written(sandbox):
-    from panel.config_store import ConfigError, NEXUS_CONTROL, save_fields
+    from panel.config_store import ConfigError, BROWSERCLAW_CONTROL, save_fields
 
-    before = Path(NEXUS_CONTROL).read_text(encoding="utf-8-sig")
+    before = Path(BROWSERCLAW_CONTROL).read_text(encoding="utf-8-sig")
     with pytest.raises(ConfigError):
         save_fields({"browser.port": 99999})
-    assert Path(NEXUS_CONTROL).read_text(encoding="utf-8-sig") == before
+    assert Path(BROWSERCLAW_CONTROL).read_text(encoding="utf-8-sig") == before
 
 
 def test_unknown_field_id_is_rejected(sandbox):
@@ -122,16 +122,16 @@ def test_unknown_field_id_is_rejected(sandbox):
 
 def test_multi_file_save_is_all_or_nothing(sandbox):
     """One bad value in a batch must not leave the good ones written."""
-    from panel.config_store import ConfigError, NEXUS_CONTROL, save_fields
+    from panel.config_store import ConfigError, BROWSERCLAW_CONTROL, save_fields
 
-    before = Path(NEXUS_CONTROL).read_text(encoding="utf-8-sig")
+    before = Path(BROWSERCLAW_CONTROL).read_text(encoding="utf-8-sig")
     with pytest.raises(ConfigError):
         save_fields({"browser.port": 9333, "runtime.tick_seconds": "abc"})
-    assert Path(NEXUS_CONTROL).read_text(encoding="utf-8-sig") == before
+    assert Path(BROWSERCLAW_CONTROL).read_text(encoding="utf-8-sig") == before
 
 
 def test_save_lands_on_disk_and_is_read_by_main(sandbox):
-    from panel.config_store import NEXUS_CONTROL, save_fields
+    from panel.config_store import BROWSERCLAW_CONTROL, save_fields
 
     import main as nexus_main
 
@@ -143,57 +143,57 @@ def test_save_lands_on_disk_and_is_read_by_main(sandbox):
         "social_settings.dry_run": True,
         "runtime.loop": False,
     })
-    on_disk = read(NEXUS_CONTROL)
+    on_disk = read(BROWSERCLAW_CONTROL)
     assert on_disk["browser"]["port"] == 9333
     assert on_disk["runtime"]["cycle_timeout_seconds"] == 420
     assert on_disk["social_settings"]["dry_run"] is True
 
-    ctl = nexus_main.load_control(str(NEXUS_CONTROL))
+    ctl = nexus_main.load_control(str(BROWSERCLAW_CONTROL))
     assert ctl["browser"]["port"] == 9333
     assert ctl["runtime"]["enabled"] is False
     assert ctl["runtime"]["cycle_timeout_seconds"] == 420
 
 
 def test_unknown_keys_and_comments_survive_a_save(sandbox):
-    from panel.config_store import NEXUS_CONTROL, save_fields
+    from panel.config_store import BROWSERCLAW_CONTROL, save_fields
 
     save_fields({"browser.port": 9334})
-    on_disk = read(NEXUS_CONTROL)
+    on_disk = read(BROWSERCLAW_CONTROL)
     assert on_disk["_comment"]
     assert "social_settings" in on_disk
 
 
 def test_backup_is_written(sandbox):
-    from panel.config_store import NEXUS_CONTROL, save_fields
+    from panel.config_store import BROWSERCLAW_CONTROL, save_fields
 
     save_fields({"browser.port": 9335})
-    assert (Path(NEXUS_CONTROL).with_suffix(".json.bak")).is_file()
+    assert (Path(BROWSERCLAW_CONTROL).with_suffix(".json.bak")).is_file()
 
 
 def test_saved_files_have_no_bom(sandbox):
     """Five readers parse these files; three of them use plain utf-8."""
-    from panel.config_store import NEXUS_CONTROL, PERSONA_FILE, save_fields
+    from panel.config_store import BROWSERCLAW_CONTROL, PERSONA_FILE, save_fields
 
     save_fields({"browser.port": 9336})
-    for f in (NEXUS_CONTROL, PERSONA_FILE):
+    for f in (BROWSERCLAW_CONTROL, PERSONA_FILE):
         assert not Path(f).read_bytes().startswith(b"\xef\xbb\xbf")
 
 
 def test_cdp_engine_reads_the_saved_port(sandbox, monkeypatch):
     from browser import cdp_engine
-    from panel.config_store import NEXUS_CONTROL, save_fields
+    from panel.config_store import BROWSERCLAW_CONTROL, save_fields
 
     save_fields({"browser.port": 9337})
-    monkeypatch.setattr(cdp_engine, "CONTROL_FILE", NEXUS_CONTROL)
+    monkeypatch.setattr(cdp_engine, "CONTROL_FILE", BROWSERCLAW_CONTROL)
     assert cdp_engine.configured_port() == 9337
 
 
 def test_main_exits_zero_when_disabled_and_not_when_enabled(sandbox, caplog):
-    from panel.config_store import NEXUS_CONTROL, save_fields
+    from panel.config_store import BROWSERCLAW_CONTROL, save_fields
 
     import main as nexus_main
 
-    control = str(NEXUS_CONTROL)
+    control = str(BROWSERCLAW_CONTROL)
     # loop=False is load-bearing: with loop=True an enabled run is *supposed* to
     # never return, which would hang the suite instead of failing it.
     save_fields({"runtime.enabled": False, "runtime.loop": False})
@@ -424,7 +424,7 @@ def test_runtime_report_is_real_and_honest(sandbox, monkeypatch):
 
     # cdp_engine keeps its own module-level path to the control file; in
     # production both point at the same file, so point it at the sandbox too.
-    monkeypatch.setattr(cdp_engine, "CONTROL_FILE", sandbox / "nexus_control.json")
+    monkeypatch.setattr(cdp_engine, "CONTROL_FILE", sandbox / "browserclaw_control.json")
     cs.save_fields({"browser.port": 9338})
     report = cs.runtime_report()
 
@@ -443,7 +443,7 @@ def test_cdp_probe_reports_down_as_down_not_as_zero_targets(sandbox, monkeypatch
     from panel import config_store as cs
 
     # Port 1 is reserved and never has Chrome on it.
-    monkeypatch.setattr(cdp_engine, "CONTROL_FILE", sandbox / "nexus_control.json")
+    monkeypatch.setattr(cdp_engine, "CONTROL_FILE", sandbox / "browserclaw_control.json")
     cs.save_fields({"browser.port": 1})
     cdp = cs.runtime_report()["cdp"]
 
@@ -506,7 +506,7 @@ def test_index_page_is_self_contained(client):
     html = body.decode("utf-8")
     assert status == 200
     assert html.lstrip().startswith("<!DOCTYPE html>")
-    assert "NEXUS Control Panel" in html
+    assert "BrowserClaw Control Panel" in html
     for section in ("CONFIG", "USER PERSONA", "ROLE / SKILLS", "SETTINGS"):
         assert section in html
     # No asset may be fetched from another origin: this must work offline on a
@@ -537,7 +537,7 @@ def test_runtime_endpoint_probes_the_machine(client):
 
 
 def test_http_save_lands_on_disk_and_is_visible_to_main(client):
-    from panel.config_store import NEXUS_CONTROL
+    from panel.config_store import BROWSERCLAW_CONTROL
 
     import main as nexus_main
 
@@ -548,9 +548,9 @@ def test_http_save_lands_on_disk_and_is_visible_to_main(client):
         "social_settings.dry_run": True,
     }})
     assert status == 200 and res["ok"] is True
-    assert read(NEXUS_CONTROL)["browser"]["port"] == 9444
+    assert read(BROWSERCLAW_CONTROL)["browser"]["port"] == 9444
 
-    ctl = nexus_main.load_control(str(NEXUS_CONTROL))
+    ctl = nexus_main.load_control(str(BROWSERCLAW_CONTROL))
     assert ctl["browser"]["port"] == 9444
     assert ctl["runtime"]["enabled"] is False
 
@@ -559,14 +559,14 @@ def test_http_save_lands_on_disk_and_is_visible_to_main(client):
 
 
 def test_http_rejection_leaves_the_file_untouched(client):
-    from panel.config_store import NEXUS_CONTROL
+    from panel.config_store import BROWSERCLAW_CONTROL
 
-    before = Path(NEXUS_CONTROL).read_text(encoding="utf-8")
+    before = Path(BROWSERCLAW_CONTROL).read_text(encoding="utf-8")
     with pytest.raises(urllib.error.HTTPError) as exc:
         client.post("/api/config", {"values": {"browser.port": 0}})
     assert exc.value.code == 400
     assert "CDP debugger port" in json.loads(exc.value.read())["error"]
-    assert Path(NEXUS_CONTROL).read_text(encoding="utf-8") == before
+    assert Path(BROWSERCLAW_CONTROL).read_text(encoding="utf-8") == before
 
 
 def test_role_skill_and_role_create_over_http(client):
@@ -595,7 +595,7 @@ def test_role_skill_and_role_create_over_http(client):
 
 
 def test_file_endpoint_proves_the_save_landed(client):
-    _, body = client.get("/api/file?name=nexus_control")
+    _, body = client.get("/api/file?name=browserclaw_control")
     payload = json.loads(body)
     assert payload["ok"] is True
     assert "runtime" in payload["content"]

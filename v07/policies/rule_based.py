@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Rule-Based Real-Browser Policy
+"""BrowserClaw V0.7 — Rule-Based Real-Browser Policy
 
 Deterministic controller used as the default driver of the real-browser loop.
 The frozen V0.6 Q-network collapsed onto WAIT (argmax ~0.93-1.12), so it cannot

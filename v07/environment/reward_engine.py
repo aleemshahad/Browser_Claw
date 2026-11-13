@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Reward Engine
+"""BrowserClaw V0.7 — Reward Engine
 
 Thin, logging wrapper over the existing RealBrowserReward function.
 It computes the reward for one step and records WHY the value was produced,

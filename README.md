@@ -1,6 +1,6 @@
-# NEXUS Tiny Automation Brain
+# BrowserClaw Tiny Automation Brain
 
-NEXUS is a scratch-built browser-automation research project. It learns and evaluates recovery actions for browser failures without an API, pretrained language model, PyTorch, or TensorFlow.
+BrowserClaw is a scratch-built browser-automation research project. It learns and evaluates recovery actions for browser failures without an API, pretrained language model, PyTorch, or TensorFlow.
 
 The role-driven/autopilot browser path drives Chromium through Selenium, using
 the configured Chrome profile and remote-debugging attach on port `9222` when
@@ -14,7 +14,7 @@ observe -> encode -> decide -> execute -> reward
 
 ## Quick Start — v09 Social Cycle
 
-The primary way to run NEXUS is to edit `nexus_control.json`, then start:
+The primary way to run BrowserClaw is to edit `browserclaw_control.json`, then start:
 
 ```powershell
 python main.py
@@ -28,7 +28,7 @@ The role-driven Skill System remains available through the `autopilot/` and
 `mission/` modules for planning, task generation, Selenium execution, evidence,
 and reporting.
 
-### Step 1 — Edit `nexus_control.json`
+### Step 1 — Edit `browserclaw_control.json`
 
 ```jsonc
 {
@@ -97,7 +97,7 @@ Key toggles:
 $env:DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/YOUR_REAL_HOOK"
 ```
 
-Do **not** commit a real webhook URL into `nexus_control.json`. The env var name is configured via `discord.webhook_env`.
+Do **not** commit a real webhook URL into `browserclaw_control.json`. The env var name is configured via `discord.webhook_env`.
 
 ### Step 3 — Start Chrome with Remote Debugging (for attach-first)
 
@@ -137,7 +137,7 @@ python main.py --legacy --role "SOCIAL MEDIA MANAGER"
   contextual recovery/Doctor → verified post and first comment.
 - V0.7 provides the real-browser mission environment and deterministic rule-based policy.
 - V0.8 trains a Double-DQN policy directly against the real browser environment.
-- The validated V0.8 model is stored at `models/nexus_brain_v08.json`.
+- The validated V0.8 model is stored at `models/browserclaw_brain_v08.json`.
 - The controlled test page contains ten deterministic missions (`s1` through `s10`).
 - Decision traces and run summaries are written to `results/`.
 - TinyBrainAgent runs as a background FSM supervisor (IDLE / SOCIAL_OPS / DEBUG_ENGINE / DESKTOP_OPS).
@@ -163,11 +163,11 @@ execution.
 ## Operational Commands
 
 ```powershell
-# Run autopilot from nexus_control.json (primary UX)
+# Run autopilot from browserclaw_control.json (primary UX)
 python main.py
 
 # Single-pass autopilot (no loop)
-# Set "runtime.loop": false in nexus_control.json
+# Set "runtime.loop": false in browserclaw_control.json
 
 # Run the configured v09 cycle; role/mission settings remain available to the Skill System modules
 python main.py

@@ -1,4 +1,4 @@
-"""Strict Action Contract Schema for NEXUS v09 Gemini macro-plans.
+"""Strict Action Contract Schema for BrowserClaw v09 Gemini macro-plans.
 
 Pydantic models defining the contract between the high-level Gemini plan
 and the CDP execution engine. Every instruction from Gemini is validated
@@ -91,7 +91,7 @@ class ActionContract(BaseModel):
                         "step_id": 2,
                         "action": "TYPE",
                         "locators": [{"type": "css", "value": 'div[role="textbox"]'}],
-                        "payload": {"text": "Hello from NEXUS v09"},
+                        "payload": {"text": "Hello from BrowserClaw v09"},
                         "assertion": "VALUE_CONTAINS",
                     },
                 ],

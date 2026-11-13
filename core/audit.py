@@ -59,7 +59,7 @@ from core.knowledge.platform_signatures import (
     TRIGGER_KEYWORDS,
 )
 
-logger = logging.getLogger("nexus.audit")
+logger = logging.getLogger("BrowserClaw.audit")
 
 STATUS_PATH = Path("config/platform_status.json")
 
@@ -1094,9 +1094,9 @@ async def run_audit(platforms: Optional[List[str]] = None,
         # policy when it loads, else a permissive default Policy.
         policy = None
         try:
-            from core.control_loader import load_nexus_control
+            from core.control_loader import load_browserclaw_control
             from core.policy import policy_from_control
-            policy = policy_from_control(load_nexus_control())
+            policy = policy_from_control(load_browserclaw_control())
         except Exception as exc:
             logger.warning("Could not load control policy (%s); using "
                            "default Policy for the audit", exc)

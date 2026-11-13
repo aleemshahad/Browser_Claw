@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Mission
+"""BrowserClaw V0.7 — Mission
 
 A mission is a single, self-contained browser automation task given to the
 brain. It defines WHAT the agent is hunting (target text / aria / tag), how

@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — State Encoder Test
+"""BrowserClaw V0.7 — State Encoder Test
 
 Pure-logic tests for the 13-feature encoder contract. No browser needed.
 

@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Environment Stub helpers for env-level regression tests.
+"""BrowserClaw V0.7 — Environment Stub helpers for env-level regression tests.
 
 Builds a minimal RealBrowserEnvironment over scripted observations, so the
 failure counter, retry-budget and latency bookkeeping can be exercised without

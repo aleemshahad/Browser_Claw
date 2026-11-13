@@ -52,7 +52,7 @@ def test_default_role_comes_from_the_registry_not_the_persona():
     import json
 
     control = json.loads(
-        (main.BASE / "nexus_control.json").read_text(encoding="utf-8-sig"))
+        (main.BASE / "browserclaw_control.json").read_text(encoding="utf-8-sig"))
     control.pop("policy", None)          # no explicit role
     control.pop("social_settings", None)
     role = main.role_for_control(control)

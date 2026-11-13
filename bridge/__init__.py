@@ -1,1 +1,1 @@
-"""NEXUS bridges: external sessions driven over pure CDP."""
+"""BrowserClaw bridges: external sessions driven over pure CDP."""

@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Evaluation State Bridge
+"""BrowserClaw V0.7 — Evaluation State Bridge
 
 Builds the same ElementEvidence the production loop consumes
 (real_browser_environment -> BrowserObserver.observe -> detector.scan) from a

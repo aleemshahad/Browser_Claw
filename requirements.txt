@@ -1,4 +1,4 @@
-# NEXUS v09 Ultra-Low Footprint Browser & OS Autonomous Agent
+# BrowserClaw v09 Ultra-Low Footprint Browser & OS Autonomous Agent
 # Minimal dependencies - CPU-first, scratch-built
 # Target: Intel Core 2 Quad, 4GB RAM, Integrated GPU, Windows
 

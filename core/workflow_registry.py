@@ -47,7 +47,7 @@ def _normalise(name: str) -> str:
     """The one canonical form every lookup uses.
 
     The persona and strategy files carry role strings in a dozen casings and
-    spaces ("Growth & Automation Lead for Nexus Automation"), while the
+    spaces ("Growth & Automation Lead for BrowserClaw Automation"), while the
     registry keys are `snake_case`. Normalising both sides is what lets a
     descriptive title resolve to a real workflow without a hard-coded match.
     """

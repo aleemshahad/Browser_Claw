@@ -1,4 +1,4 @@
-'''NEXUS V0.7 — DrissionPage Browser Adapter
+'''BrowserClaw V0.7 — DrissionPage Browser Adapter
 
 First concrete adapter implementing BrowserAdapter.
 Uses DrissionPage's ChromiumPage for real browser control.
@@ -25,7 +25,7 @@ from .adapter import (
     ActionResult, VerificationStatus
 )
 
-logger = logging.getLogger('nexus.v07.browser')
+logger = logging.getLogger('BrowserClaw.v07.browser')
 
 _AUTOMATION_PORT = 9338
 

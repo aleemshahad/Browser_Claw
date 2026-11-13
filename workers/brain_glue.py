@@ -4,7 +4,7 @@ Responsibility split (mandatory):
 - The skill/planner layer decides WHAT the mission requires.
 - This component decides HOW to recover/navigate the current page.
 
-The frozen V0.6 brain (models/nexus_brain_v06.json) is loaded through the
+The frozen V0.6 brain (models/browserclaw_brain_v06.json) is loaded through the
 existing v07/brain/v06/inference.V06Brain public API only. Its weights are
 never modified and no training occurs here. A deterministic rule-based
 policy — operating on the identical 13-feature vector — is used as a
@@ -19,7 +19,7 @@ from typing import Any, Dict, Optional
 
 from .state_encoder import SeleniumStateEncoder
 
-logger = logging.getLogger("nexus.brain")
+logger = logging.getLogger("BrowserClaw.brain")
 
 ACTION_NAMES = ["WAIT", "SEARCH_TEXT", "SEARCH_ARIA", "SCROLL", "REFIND_ELEMENT"]
 

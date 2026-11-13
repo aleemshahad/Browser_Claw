@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Browser Smoke Test
+"""BrowserClaw V0.7 — Browser Smoke Test
 
 Verifies the real browser layer end-to-end:
   - DrissionPage can launch Chromium (headless)
@@ -33,7 +33,7 @@ def test_launch_and_navigate():
         assert m.adapter is not None
         assert m.startup_time_ms is not None and m.startup_time_ms > 0
         title = m.adapter.page.title
-        assert "NEXUS" in title, f"unexpected title: {title!r}"
+        assert "BrowserClaw" in title, f"unexpected title: {title!r}"
         return f"title={title!r} startup={m.startup_time_ms:.0f}ms"
     finally:
         m.close()
@@ -61,14 +61,14 @@ def test_detector_scan():
 
 
 def test_adapter_uses_generic_candidate_selector():
-    """Regression for P6: adapter must NOT depend on [data-nexus-target];
+    """Regression for P6: adapter must NOT depend on [data-BrowserClaw-target];
     its coarse element checks use the same generic candidate set as the
     ElementDetector scan."""
     import inspect
     import v07.browser.drissionpage_adapter as DPA
     src = inspect.getsource(DPA)
-    assert "data-nexus-target" not in src, \
-        "adapter still queries *[data-nexus-target]"
+    assert "data-BrowserClaw-target" not in src, \
+        "adapter still queries *[data-BrowserClaw-target]"
 
     m = _browser()
     try:

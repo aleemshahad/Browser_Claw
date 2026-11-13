@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Brain Adapter
+"""BrowserClaw V0.7 — Brain Adapter
 
 Wraps the frozen V0.6 brain (v07/brain/v06) behind the interface the rest of
 V0.7 uses. The frozen model is NOT modified: this only adds latency tracking

@@ -1,4 +1,4 @@
-"""NEXUS V0.6 - Neural Network Components
+"""BrowserClaw V0.6 - Neural Network Components
 
 Standard Q-Network and Dueling Q-Network with configurable initialization.
 Scratch-built with NumPy only. No external ML frameworks.

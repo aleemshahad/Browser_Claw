@@ -1,4 +1,4 @@
-"""NEXUS V0.7 — Action Executor Test
+"""BrowserClaw V0.7 — Action Executor Test
 
 Checks action mapping and the mission->context planning the executor relies
 on, plus the DrissionPage action wiring when a browser is present.

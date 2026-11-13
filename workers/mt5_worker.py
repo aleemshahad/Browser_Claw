@@ -1,4 +1,4 @@
-"""MT5 Win32 Watchdog for NEXUS v09.
+"""MT5 Win32 Watchdog for BrowserClaw v09.
 
 Lightweight non-blocking worker for MetaTrader 5.
 Uses Win32 API (win32gui) to verify MT5 terminal window
@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 import win32gui
 import win32process
 
-logger = logging.getLogger("nexus.mt5")
+logger = logging.getLogger("BrowserClaw.mt5")
 
 MT5_WINDOW_CLASS = "MetaQuotes::Terminal"
 STATE_FILE = Path("tmp_snapshots/mt5_state.json")
