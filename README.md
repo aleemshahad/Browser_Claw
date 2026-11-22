@@ -1,309 +1,186 @@
-# BrowserClaw Tiny Automation Brain
+# BrowserClaw
 
-BrowserClaw is a scratch-built browser-automation research project. It learns and evaluates recovery actions for browser failures without an API, pretrained language model, PyTorch, or TensorFlow.
+Environment-aware browser automation with **deterministic skills**, a **slash-command CLI**, a unified **model router**, and a localhost **web dashboard**.
 
-The role-driven/autopilot browser path drives Chromium through Selenium, using
-the configured Chrome profile and remote-debugging attach on port `9222` when
-available. The current v09 social publisher uses the native CDP client on the
-same port for Gemini plus a reusable social tab; the older DrissionPage runner
-is retained only as a legacy research tool under `v07/`.
+BrowserClaw drives a browser you are already logged into through the Chrome DevTools Protocol (CDP) on port `9222`. It does **not** automate account login, does **not** use Selenium/Playwright, and does **not** claim a publish succeeded without page-level proof.
 
-```text
-observe -> encode -> decide -> execute -> reward
+```
+attach to your session  ->  run a deterministic playbook  ->  verify state  ->  report
 ```
 
-## Quick Start — v09 Social Cycle
+## Layout
 
-The primary way to run BrowserClaw is to edit `browserclaw_control.json`, then start:
+| Path | Role |
+|------|------|
+| `cli/` | Slash commands, subcommands, natural-language routing, interactive menu |
+| `core/` | CDP engine, environment/session handling, model router, cycle runner, policy |
+| `skills/` | Playbook schema, loader, executor, built-in platform skills, `SKILL.md` |
+| `web/` | localhost dashboard (stdlib `http.server`), config store, static UI |
+| `agent/` | Verified contract supervisor (`BanditSupervisor`) and helpers |
+| `bridge/` | Gemini web-UI session/caption helpers |
+| `schema/` | Pydantic action-contract and workflow schemas |
+| `browser/`, `panel/`, `main.py` | Compatibility shims only — no new code belongs here |
+
+## Install
 
 ```powershell
-python main.py
+pip install -r requirements.txt
+pip install -e .          # installs the global `browserclaw` entry point
 ```
 
-The v09 runner reads the control file, loads `config/flows.json`, drafts through
-Gemini, and executes the configured platform intents. Set `runtime.loop` to
-`false` for one cycle; leave it `true` for the continuous worker.
+Requirements are intentionally tiny: `websockets` and `pydantic`. Model calls use stdlib `urllib`; the dashboard uses stdlib `http.server`.
 
-The role-driven Skill System remains available through the `autopilot/` and
-`mission/` modules for planning, task generation, Selenium execution, evidence,
-and reporting.
-
-### Step 1 — Edit `browserclaw_control.json`
-
-```jsonc
-{
-  "active_modules": {
-    "social_media_autopilot": true,
-    "trading_mt5_watchdog": false,
-    "local_repos_manager": true,
-    "skill_mission_runner": true
-  },
-  "mission": {
-    "role": "SOCIAL_MEDIA_MANAGER",
-    "autonomous": true,
-    "max_tasks_per_tick": 2,
-    "max_steps_per_task": 4,
-    "evidence_dir": "results/evidence",
-    "task_state_file": "results/tasks.json",
-    "report_dir": "reports/autonomous"
-  },
-  "social_settings": {
-    "platforms": ["facebook", "linkedin"],
-    "start_url": "https://www.facebook.com/",
-    "dry_run": true
-  },
-  "browser": {
-    "chrome_profile_path": "E:\\Social_media_Automation\\chrome_profile",
-    "debugger_port": 9222,
-    "attach_first": true
-  },
-  "discord": {
-    "enabled": false,
-    "webhook_env": "DISCORD_WEBHOOK_URL"
-  },
-  "fail_safe": {
-    "max_retries": 3,
-    "alert_on_failure": true,
-    "pause_on_escalation": true
-  },
-  "runtime": {
-    "loop": true,
-    "tick_seconds": 10,
-    "log_to_terminal": true
-  }
-}
-```
-
-Key toggles:
-
-| Key | Effect |
-|-----|--------|
-| `social_settings.platforms` | Platforms selected from `config/flows.json` |
-| `social_settings.dry_run` | Prevents publish, attachment, and first-comment actions |
-| `mission` settings | Configure the separate role → skills → tasks → Selenium evidence loop |
-| `local_repos_manager` | List-check configured roots via SystemOSWorker |
-| `trading_mt5_watchdog` | Placeholder; logs status but never imports MT5 |
-| `mission.role` | Role loaded from `config/default_config.json` |
-| `mission.max_tasks_per_tick` | How many ready tasks the skill mission executes per tick |
-| `mission.max_steps_per_task` | Max real browser steps per task before the outcome is reported |
-| `runtime.loop` | `true` = continuous loop, `false` = single pass then exit |
-| `runtime.tick_seconds` | Delay between full cycles |
-| `fail_safe.max_retries` | Per-module retry threshold before alert |
-| `discord.enabled` | POST to webhook on escalation/failure |
-
-### Step 2 — Set Discord (optional)
+## Quick start
 
 ```powershell
-$env:DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/YOUR_REAL_HOOK"
+browserclaw                         # bare invocation -> interactive menu
+browserclaw /status                 # environment, CDP, models, skills
+browserclaw /facebook "Hello world"
+browserclaw linkedin --prompt "Launch day" --dry-run
+browserclaw /gmaps "dentists in London"
+browserclaw /model status
+browserclaw /skill list
+browserclaw /panel                  # dashboard at http://127.0.0.1:8770/
 ```
 
-Do **not** commit a real webhook URL into `browserclaw_control.json`. The env var name is configured via `discord.webhook_env`.
+Without installation, use `python browserclaw.py ...` or `python -m cli ...`.
 
-### Step 3 — Start Chrome with Remote Debugging (for attach-first)
+### Slash commands
 
-If your Chrome profile already has active sessions you want to reuse:
+| Command | Action |
+|---------|--------|
+| `/facebook`, `/fb` | Run the Facebook post playbook |
+| `/linkedin`, `/li` | Run the LinkedIn post playbook |
+| `/x`, `/twitter` | Run the X post playbook |
+| `/gmaps`, `/maps` | Search Google Maps and extract visible places |
+| `/gemini` | Draft content in an existing logged-in Gemini tab |
+| `/model status|list|set|check|prompt` | Inspect or configure the model router |
+| `/skill list|run|info|add|reload` | Manage deterministic playbooks |
+| `/status`, `/env` | Show environment and session status |
+| `/panel`, `/dashboard` | Start the web dashboard |
+| `/run`, `/cycle` | Run the configured automation cycle |
+| `/check` | Validate configuration only (no browser touched) |
+| `/approve`, `/kill-switch`, `/release-kill-switch`, `/rearm` | Policy/safety controls |
+| `/help` | Full command list |
+
+### Natural language
+
+No model call is needed to route a prompt; keywords are matched locally:
+
+```
+browserclaw "post on linkedin: our new release is live"
+browserclaw "find on google maps: coffee shops in Lahore"
+browserclaw "what models are configured"
+browserclaw "list skills"
+```
+
+The bare invocation opens a numbered menu that also accepts any prompt above.
+
+## Session policy (read this first)
+
+**Login is a human action.** BrowserClaw never types passwords, never clicks SSO/account choosers, and never solves 2FA. It attaches to your existing session or opens a profile-backed window for you to log in manually.
+
+### Desktop PC
+
+Start Chrome with a debugging port and your real profile:
 
 ```powershell
-& "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="E:\Social_media_Automation\chrome_profile"
+chrome --remote-debugging-port=9222 --user-data-dir="C:\path\to\your\profile"
 ```
 
-Otherwise the autopilot will launch its own instance.
+Log in to Facebook / LinkedIn / X / Gemini in that window. Then:
 
-### Step 4 — Run
-
-```powershell
-python main.py
+```
+browserclaw /status            # session mode: attach
+browserclaw /facebook "hello"  # reuses the same tabs
 ```
 
-Terminal output shows one line per tick cycle with module results. Set `--verbose` for debug-level logging.
+If no CDP endpoint is reachable on desktop, `browserclaw` opens a Chrome/Edge window with your configured profile and asks you to log in manually. Nothing is submitted by the tool.
 
-### Legacy path
+### Termux / headless
 
-The old role-driven runtime is still available:
-
-```powershell
-python main.py --legacy --role "SOCIAL MEDIA MANAGER"
-```
-
-## Current Status
-
-- The autonomous production path is `main.py` → `skill_mission_runner` → role
-  → skills → tasks → planner → real Selenium (attach port 9222 or auto-launch)
-  → real observation → frozen V0.6 brain (read-only) → real action → real
-  verification → evidence → follow-up → honest report. Publishing/scheduling is
-  approval-gated and never claimed as success (NOT_VERIFIED / BLOCKED).
-- The v09 direct social path is `main.py` → `config/flows.json` → Gemini caption
-  and one shared cycle banner → semantic composer/publish/comment intents →
-  contextual recovery/Doctor → verified post and first comment.
-- V0.7 provides the real-browser mission environment and deterministic rule-based policy.
-- V0.8 trains a Double-DQN policy directly against the real browser environment.
-- The validated V0.8 model is stored at `models/browserclaw_brain_v08.json`.
-- The controlled test page contains ten deterministic missions (`s1` through `s10`).
-- Decision traces and run summaries are written to `results/`.
-- TinyBrainAgent runs as a background FSM supervisor (IDLE / SOCIAL_OPS / DEBUG_ENGINE / DESKTOP_OPS).
-
-## Requirements
-
-- Windows, macOS, or Linux
-- Python 3.10 or newer
-- Google Chrome or Microsoft Edge installed
-- A local Chromium browser that Selenium can launch or attach to
-
-Install the Python dependencies:
+No local GUI browser is launched. Point BrowserClaw at a browser on another machine:
 
 ```bash
-python -m pip install -r requirements.txt
+# On the desktop PC (logged-in profile, remote debugging enabled):
+chrome --remote-debugging-port=9222 --user-data-dir="<profile>"
+
+# On Termux, tunnel the port and set the endpoint:
+ssh -N -L 9222:127.0.0.1:9222 <user>@<desktop-pc>
+export BROWSERCLAW_CDP_URL=http://127.0.0.1:9222
+
+browserclaw /status
 ```
 
-`ChromeManager` tries Selenium remote-debugging attach first, then launches a
-profile-backed browser using Selenium Manager's `Service()` discovery. The v09
-publisher uses `browser/cdp_engine.py`; neither path uses DrissionPage for live
-execution.
+`/status` prints this guidance automatically when no session is reachable. All automation commands return `NO_SESSION` with the same guidance instead of crashing.
 
-## Operational Commands
+## Skills
+
+Two layers keep routine work at **zero model tokens**:
+
+1. **Deterministic playbooks** (`skills/playbook.py`): platform URL, ordered actions, pre-mapped selectors, and the state proof required before success.
+2. **Pluggable registration** (`skills/loader.py`): built-ins, `~/.browserclaw/skills/*.json`, `*.py` modules exporting `PLAYBOOK`, and `browserclaw.skills` entry points.
+
+| Skill id | Mode | Purpose |
+|----------|------|---------|
+| `facebook.post` | contract | Verified post + first comment |
+| `linkedin.post` | contract | Verified post + first comment |
+| `x.post` | contract | Verified post (Schedule excluded) |
+| `gmaps.search` | direct | Read-only place extraction |
+| `gemini.draft` | direct | Draft via existing Gemini tab |
+
+Contract-mode playbooks compile to the existing `ActionContract` + `BanditSupervisor` pipeline — policy gates, retries, and `POST_MOUNTED` proof stay in one place. Direct-mode playbooks use the same CDP primitives with fixed selectors.
+
+See [`skills/SKILL.md`](skills/SKILL.md) to add a platform without touching the CLI or core.
 
 ```powershell
-# Run autopilot from browserclaw_control.json (primary UX)
-python main.py
-
-# Single-pass autopilot (no loop)
-# Set "runtime.loop": false in browserclaw_control.json
-
-# Run the configured v09 cycle; role/mission settings remain available to the Skill System modules
-python main.py
-
-# Discord test (one-shot, exits 0 on success)
-$env:DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/YOUR_REAL_HOOK"
-python -m agents.tiny_brain_agent --test-discord
-
-# Switch TinyBrain mode manually
-python -c "from core.state_manager import SystemStateManager; SystemStateManager().set_mode('DESKTOP_OPS')"
+browserclaw /skill run gmaps.search --prompt "cafes in Lahore"
+browserclaw /skill add --from my_skill.json
 ```
 
-## Test Suite
+## Model router
+
+`core/model_router.py` + `config/models.json`. Chain is local-first:
+
+```
+text:  ollama -> gemini -> groq -> openai_compatible
+image: gemini_flash_image -> ollama_vision -> data/default_banner.png
+```
+
+Keys stay in environment variables (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`) — never in config files.
 
 ```powershell
-# Local logic suites (no browser required)
-python -m pytest tests/test_skill_system.py tests/test_phase1_runtime.py `
-  tests/test_mission_runner.py tests/test_selenium_worker.py `
-  tests/test_external_services.py -q
-
-# Standalone low-RAM pipeline check (script, exits non-zero on failure)
-python tests/test_low_ram_pipeline.py
+ollama pull llama3.2
+browserclaw /model status
+browserclaw /model set text gemini --model gemini-2.0-flash
+browserclaw /model prompt
 ```
 
-The real-browser validation results live in
-`reports/SELENIUM_VALIDATION.md` (REAL VERIFIED / NOT VERIFIED / FAILED).
+If no provider is available, BrowserClaw prints exact setup steps. A user-supplied `--prompt` still runs the playbook with no model configured. Text-only posting works with the bundled banner fallback.
 
-Compile all active packages without executing browser missions:
-
-```bash
-python -m compileall -q main.py v07 v08
-```
-
-## Skill System
-
-Skills describe reusable capabilities independently of any website. Roles map
-to skills through `skills/roles.py`; the registry stores prerequisites,
-platforms, outputs, evidence requirements, risk level, and success conditions.
-Tasks persist `skill_id`, dependencies, evidence, rewards, retries, and parent
-task relationships in `results/tasks.json`. Browser adapters remain responsible
-for how a skill is executed on a particular platform.
-
-The current safe vertical slice demonstrates the social-media-manager planning
-graph and dry-run execution. Publishing, account changes, and other
-consequential actions remain approval-gated capability work.
-
-## Train V0.8
-
-The V0.8 trainer uses online Double-DQN learning with the real browser environment:
-
-```bash
-python v08/train_real_dqn.py --episodes 200 --eval-every 50
-```
-
-Useful training options include:
-
-```text
---from-model    warm-start from an existing V0.6/V0.8 JSON model
---out           output model path
---episodes      number of training episodes
---eval-every   greedy evaluation interval
---max-steps     maximum steps per episode
---batch-size    replay batch size
---lr            Adam learning rate
---gamma         discount factor
---tuf           target-network update frequency
---buffer        replay-buffer capacity
---seed          random seed
-```
-
-Optional Groq feedback:
+## Web dashboard
 
 ```powershell
-$env:GROQ_API_KEY = "your-key"
-python v08/train_real_dqn.py --episodes 200 --eval-every 50 --groq-feedback --windowed
+browserclaw /panel
+# or: python run_panel.py --port 8770 --no-browser
 ```
 
-The API key is read only from the environment and is never written to the
-repository. Groq feedback supervises experiments; it cannot declare a mission
-successful or bypass the browser goal verifier.
+Localhost-only, stdlib HTTP server. It reads and writes the same config files the runtime reads — no shadow state. Host/Origin guards block DNS-rebinding writes.
 
-## Test Suite
+## Configuration
 
-Run the V0.7 validation suite:
+| File | Purpose |
+|------|---------|
+| `browserclaw_control.json` | Platforms, dry-run, browser/port, loop timing, policy gates |
+| `config/models.json` | Provider order, model names, API-key env var names |
+| `config/flows.json` | High-level platform intents for the cycle runner |
+| `config/persona.json`, `config/strategy.json` | Content persona and drafting strategy |
+| `config/platform_status.json`, `config/ui_anchors_cache.json` | Read-only audit results and cached anchors |
 
-```bash
-python v07/tests/run_tests.py
-```
+Safety defaults in `browserclaw_control.json`: `dry_run: false`, `policy.allow_live_actions: false`, `policy.allow_publish: false`, per-step approval required. Use `/approve POST --step <id> --approver <name>`, `/kill-switch`, `/release-kill-switch`, and `/rearm` deliberately.
 
-Compile the active Python packages without executing browser missions:
+## Legacy compatibility
 
-```bash
-python -m compileall -q main.py v07 v08
-```
+`main.py`, `browser/cdp_engine.py`, and `panel/` remain as thin shims so old imports and operator scripts keep working. Canonical code lives in `core/cycle.py`, `core/browser.py`, and `web/`. Research/bloat directories (`v06`–`v08`, `models/`, `autopilot/`, `mission/`, `agents/`, `workers/`, Selenium adapters) were removed.
 
-The browser integration tests require a working Chromium installation and may take several minutes.
-
-## V09 Flow Components
-
-- `config/flows.json` defines platform URLs and ordered intents.
-- `core/semantic_finder.py` finds composers, publish actions, comment boxes, and post links from accessible page semantics.
-- `core/doctor.py` captures an x-ray and asks Gemini for a strict click remedy after semantic retries are exhausted.
-- `bridge/gemini_session.py` generates the caption/CTA pair and one strategy-aligned banner saved as `data/current_cycle_banner.png`.
-- `agent/bandit_supervisor.py` executes the contract and verifies publish, permalink, and mandatory first-comment completion.
-
-## Project Layout
-
-```text
-main.py                         Thin autonomous role-driven entry point
-agent/                          Role, task, planner, runtime, and reporting layers
-config/                         Default configuration
-examples/                       Small usage examples
-models/                         Saved neural-network models
-reports/                        Design, audit, implementation, and validation reports
-results/                        Run summaries and decision logs
-v06/                            Frozen neural-network and training primitives
-v07/                            Real-browser environment, missions, policies, and tests
-v08/                            Online real-browser DQN trainer
-FINAL_PROJECT_REPORT.md         Overall project report
-worklog.md                      Development worklog
-```
-
-Earlier versions (`v01` through `v05`) are retained for research history and comparison. V0.6 is the frozen neural-network core reused by the V0.8 trainer.
-
-## Actions
-
-The browser agent chooses among five recovery actions:
-
-- `WAIT`
-- `SEARCH_TEXT`
-- `SEARCH_ARIA`
-- `SCROLL`
-- `REFIND_ELEMENT`
-
-The environment verifies actual browser state and goal completion. A printed action is not treated as success unless the controlled page confirms that the mission goal was met.
-
-## Research Notes
-
-This project is intentionally transparent and CPU-first. Models are JSON files, decision traces are JSONL, and reports document the experiments and validation gates. Start with [FINAL_PROJECT_REPORT.md](FINAL_PROJECT_REPORT.md) for the project-wide summary, or [reports/V08_DESIGN.md](reports/V08_DESIGN.md) for the current implementation.
+No test suites are shipped or invoked by this workflow; desktop verification is manual and documented in `AGENTS.md`.

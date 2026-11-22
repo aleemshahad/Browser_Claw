@@ -9,6 +9,7 @@ class SkillRegistry:
     def __init__(self, skills: Iterable[Skill] = ()):
         self._skills: Dict[str, Skill] = {}
         self._handlers: Dict[str, Any] = {}
+        self._playbooks: Dict[str, Any] = {}
         for skill in skills:
             self.register(skill)
 
@@ -46,6 +47,33 @@ class SkillRegistry:
 
     def get_handler(self, skill_id: str):
         return self._handlers.get(skill_id)
+
+    # -- deterministic playbooks (two-layer skill system) -------------------
+
+    def register_playbook(self, playbook: Any) -> None:
+        playbook.validate()
+        self._playbooks[playbook.skill_id] = playbook
+
+    def load_playbooks(self, user_dir: Any = None) -> Dict[str, Any]:
+        """Discover built-in, user and entry-point playbooks."""
+        from .loader import load_playbooks
+        for skill_id, playbook in load_playbooks(user_dir).items():
+            self._playbooks[skill_id] = playbook
+        return dict(self._playbooks)
+
+    def playbooks(self) -> Dict[str, Any]:
+        return dict(self._playbooks)
+
+    def get_playbook(self, skill_id: str) -> Any:
+        try:
+            return self._playbooks[skill_id]
+        except KeyError as exc:
+            raise KeyError(f"unknown playbook: {skill_id}") from exc
+
+    def find_playbook_by_platform(self, platform: str) -> List[Any]:
+        needle = platform.strip().lower()
+        return [p for p in self._playbooks.values()
+                if p.platform.lower() == needle]
 
 
 def default_registry() -> SkillRegistry:
@@ -169,9 +197,5 @@ def default_registry() -> SkillRegistry:
               evidence_requirements=["screenshot before/after", "post URL if available"]),
     ]
     registry = SkillRegistry(skills)
-    from .handlers import build_handler
-    for skill in registry.list():
-        handler = build_handler(skill.skill_id)
-        if handler is not None:
-            registry.register_handler(skill.skill_id, handler)
+    registry.load_playbooks()
     return registry

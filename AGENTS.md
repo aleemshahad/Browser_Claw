@@ -1,77 +1,90 @@
 # BrowserClaw — agent notes
 
-BrowserClaw publishes to Facebook / X / LinkedIn by driving an **already-running** Chrome over raw CDP (default port 9222). The live path never launches a browser, never uses Selenium/Playwright, and never reports a publish as successful without page-level verification.
+Ground rules for anyone editing this repo. Read before changing code.
+
+## What this is
+
+BrowserClaw attaches to an **already-running** Chrome over raw CDP (default port `9222`) and executes deterministic playbooks. The live path never launches a browser blindly, never uses Selenium/Playwright, and never reports a publish without page-level verification.
+
+## Hard rules
+
+1. **No login automation.** No password typing, no SSO/account-chooser clicking, no 2FA handling. Session state is detected; anonymous sessions are reported as `manual_login_required`. The operator logs in manually.
+2. **No Selenium / no standard ChromeDriver.** Browser control is CDP only, via `core/browser.py` (or DrissionPage only if explicitly requested outside this repo's live path).
+3. **No local GUI in Termux/headless.** `core/environment.py` detects the host. If there is no display or the host is Termux, return `BROWSERCLAW_CDP_URL` guidance; never `Popen` a desktop browser. On desktop, reuse an existing session first, otherwise open a profile-backed window for manual login.
+4. **No tests are run.** No test suite or test command should be invoked in this repo's workflow. Static import/compile checks are fine.
+5. **Code comments and prints:** English or Roman Urdu only. Never pure Urdu script inside code, comments, or terminal output. Conversational layer can be Roman Urdu or English.
+6. **Remote CDP:** `BROWSERCLAW_CDP_URL` overrides host/port in both `core/environment.py` and `core/browser.py`. Keep them consistent.
+
+## Layout: where code goes
+
+| Path | Owns |
+|------|------|
+| `cli/` | CLI parsing, slash commands, natural language, interactive menu. New commands go here. |
+| `core/environment.py` | Host detection, CDP probe, remote guidance, manual-login session handling |
+| `core/browser.py` | Canonical CDP engine: primitives, conditions, remote endpoint, tab helpers |
+| `core/model_router.py` | Text/image provider chain, fallback, setup guidance (stdlib urllib) |
+| `core/cycle.py` | Legacy v09 cycle runner (moved from root `main.py`); root `main.py` aliases it |
+| `core/policy.py`, `core/intents.py`, `core/conditions.py` | Policy gate, flow vocabulary, state conditions |
+| `skills/playbook.py` | Frozen deterministic playbook schema (Layer 1) |
+| `skills/loader.py` | Built-in/user/entry-point registration (Layer 2) |
+| `skills/executor.py` | Contract-mode -> `ActionContract`/`BanditSupervisor`; direct-mode -> CDP primitives |
+| `skills/platform_skills/` | Add a built-in platform here; export a `PLAYBOOK` |
+| `web/` | Canonical dashboard (`web/server.py`, `web/config_store.py`, `web/static/`) |
+| `agent/bandit_supervisor.py` | Single enforcement point for every contract step |
+| `schema/contracts.py` | Pydantic contract schema (`target_platform` is generic on purpose) |
+
+Compatibility shims: `main.py` -> `core.cycle`, `browser/cdp_engine.py` -> `core.browser`, `panel/` -> `web`. Do not add features to shims.
+
+Removed for good: `v06/`, `v07/`, `v08/`, `models/`, `autopilot/`, `mission/`, `agents/`, `workers/`, Selenium adapters, `skills/handlers.py`, `agent/runtime.py`, `agent/groq_advisor.py`. Do not reintroduce them.
 
 ## Commands
 
 ```powershell
-python main.py                 # the only production entry point
-python main.py --check         # config + policy validation, no browser touched
-python run_panel.py            # settings UI at http://127.0.0.1:8770/ (edits the same files)
-
-python main.py --kill-switch              # stop every consequential action (creates KILL_SWITCH)
-python main.py --release-kill-switch
-python main.py --approve POST --step 5 --approver <name>   # one step only
-python main.py --revoke POST --step 5
-python main.py --rearm                    # clear a latched circuit breaker
-
-python -m core.audit           # session check + anchor map, 6 platforms, one reused tab
-python -m core.runner          # executes cached anchors only (--list, --type, --publish)
-python -m core.whatsapp_observer   # read-only, needs an already-open WhatsApp tab
-
-python -m compileall -q main.py run_panel.py agent agents autopilot browser bridge core mission panel schema skills workers v06 v07 v08
+browserclaw                              # interactive menu
+browserclaw /status                      # env + CDP + models + skills
+browserclaw /facebook "hello"            # slash command
+browserclaw linkedin --prompt "launch" --dry-run
+browserclaw /gmaps "dentists in London" # direct playbook, read-only
+browserclaw /model status | set <kind> <provider> | prompt
+browserclaw /skill list | run <id> --prompt "..." | add --from <file>
+browserclaw /panel                       # dashboard at 127.0.0.1:8770
+browserclaw /run                         # configured cycle
+browserclaw /check                       # config validation, no browser
+browserclaw /approve POST --step <id> --approver <name>
+browserclaw /kill-switch | /release-kill-switch | /rearm
+python browserclaw.py ...                # without install
+python -m cli ...                        # alternative entry point
 ```
 
-Exit codes: `0` ok / standby, `1` config or cycle failure, `2` policy violation or latched breaker.
+Natural-language routing is local keyword matching (`cli/natural_language.py`), not a model call.
 
-`main.py --control <file>` is only partly honoured: `browser/cdp_engine.py` and `run_config_check()` always read the repo-root `browserclaw_control.json`, so the browser port cannot be redirected that way.
+## Adding a skill
 
-## Live path vs legacy (edit the right layer)
+Create `skills/platform_skills/<name>.py` exporting a `Playbook`, or drop a JSON file in `~/.browserclaw/skills/` (override with `BROWSERCLAW_SKILLS_DIR`). Key rules:
 
-- Live: `main.py` → `browser/cdp_engine.py` → `core/semantic_finder.py` + `core/knowledge/local_explorer.py` + `agent/bandit_supervisor.py` → `bridge/gemini_session.py`.
-- `workers/selenium_worker.py`, `browser/chrome_manager.py`, `autopilot/`, `mission/`, `agent/runtime.py` are the legacy role/Selenium path. Nothing on the v09 publish path imports them, so edits there do not change a real cycle. Do not add new work to them.
-- `agent/` (singular) is the live planner/supervisor/reporting layer; `agents/` is the TinyBrain/Discord agent. Both exist — keep them separate.
-- `README.md` is partly stale (still describes v01–v05, `core/doctor.py`, Selenium attach-first). Trust code and config.
-- Research only: `python v07/tests/run_tests.py` (custom harness), `python v08/train_real_dqn.py --episodes N`.
+- Use `mode="contract"` for publishing; it must include `WAIT_UNTIL POST_MOUNTED`.
+- Use `mode="direct"` with fixed selectors for read-only/UI tasks.
+- Never put login steps in a playbook.
+- Validate selectors with fallbacks; state proof is mandatory before success.
+- `target_platform` pattern is generic (`^[a-z][a-z0-9_]{0,62}$`) — no core edit needed.
 
-## Config invariants
+## Model policy
 
-- `config/flows.json` is an intent registry, not a selector file. `core/intents.py` rejects CSS/XPath/locators/`document.querySelector` and unknown intents/conditions at load time. Vocabulary: `INJECT_PROMPT`, `WAIT_UNTIL`, `CAPTURE_MEDIA` (alias `CAPTURE_BANNER`), `OPEN_COMPOSER`, `TYPE_CAPTION`, `ATTACH_MEDIA`, `SUBMIT_POST`, `POST_FIRST_COMMENT`.
-- A flow containing `SUBMIT_POST` must also contain `WAIT_UNTIL: POST_MOUNTED`; otherwise a dismissed dialog looks like a published post.
-- Conditions are defined in `core/conditions.py` (`IMAGE_RENDERED`, `COMPOSER_READY`, `POST_MOUNTED`, `PROMPT_READY`, plus aliases). `timeout_sec` is a failure ceiling, not a delay.
-- `daily_prep` is a phase (no `url`), not a platform. Add a platform in `config/flows.json` **and** `social_settings.platforms`.
-- Roles are validated against `config/workflows.json`; an unknown/ambiguous role stops the run before any browser action. `growth_manager` is intentionally forbidden from posting — add roles/aliases there, not in code.
-- Flow artwork names `data/today_banner.png`; `bridge/gemini_session.py` generates `data/current_cycle_banner.png` and `main.py` copies it to the declared path. Missing artwork must degrade to a text-only post, never abort a cycle.
-- `browserclaw_control.json` is the single control file (the old `nexus_control.json` is gone). It ships with `policy.allow_live_actions` and `allow_publish` **false** on purpose.
+Models generate **content only** (caption, comment, banner concept). They never decide selectors or actions. Keys come from env vars only. Missing provider prints setup guidance; `--prompt` works offline.
 
-## Safety model — do not weaken
+## Desktop manual verification checklist
 
-- `core/policy.py` is enforced in `agent/bandit_supervisor.py` immediately before every contract step. Approvals are per action + step and are not reusable.
-- `KILL_SWITCH` at the repo root stops consequential actions even inside a running loop, and is gitignored. Never commit it.
-- `results/circuit_breaker.json` persists strikes across restarts; after a halt the operator must run `--rearm`. Do not self-rearm.
-- `results/tasks.json` is the shared task ledger and is deliberately not rolled back: a `COMPLETED` task means a real post exists. Reverting it republishes.
-- Never commit webhook URLs or API keys: CI greps for Discord webhooks, `gsk_…`, GitHub/Google tokens, and PEM keys. Use `DISCORD_WEBHOOK_URL` / `GROQ_API_KEY` from the environment.
+Run these on the actual Windows PC with a logged-in Chrome on port 9222. No automated tests are required.
 
-## Tests
+1. `browserclaw /status` — `session_mode: attach`, browser name and tab count shown.
+2. `browserclaw /facebook "test post" --dry-run` — composer opens, text typed, no publish, no `POST_MOUNTED` claim.
+3. `browserclaw /gmaps "cafes in Lahore"` — place cards extracted to `results/skills/gmaps_search/`, screenshot exists.
+4. `browserclaw /model status` — Ollama detected when running; missing keys show env guidance.
+5. `browserclaw /skill list` — all five built-ins listed.
+6. `browserclaw /panel` — dashboard loads at `http://127.0.0.1:8770/`, config edits persist.
+7. Live publish (only after deliberate policy change): set `policy.allow_live_actions` and `policy.allow_publish` to `true`, approve the exact step with `/approve`, then confirm post URL and first comment appear.
+8. Termux/headless: unset session, run `/status` — remote guidance printed, no crash, no local browser launch.
 
-Requires more than `requirements.txt`: `python -m pip install -r requirements.txt pytest pytest-timeout pytest-asyncio`.
-`pytest-asyncio` is missing from both `requirements.txt` and the CI install step; without it every `@pytest.mark.asyncio` test in `test_local_explorer`, `test_platform_audit` and `test_dom_integration` fails with "async def functions are not natively supported".
+## Current config state
 
-```powershell
-python -m pytest -q --timeout=120        # discovery scoped to tests/ by pytest.ini
-python -m pytest tests/test_policy.py -q # one file
-python -m pytest tests/test_policy.py::test_name -q
-python tests/test_low_ram_pipeline.py    # standalone 37-check script, ignored by pytest on purpose
-```
-
-- With Chrome live on 9222, `tests/test_control_panel.py::test_main_exits_zero_when_disabled_and_not_when_enabled` can enter a real cycle (the CDP port comes from the repo-root control file, not the sandbox copy) and hang or type into a real composer. Deselect it or run with Chrome closed:
-  `python -m pytest -q --timeout=120 --deselect "tests/test_control_panel.py::test_main_exits_zero_when_disabled_and_not_when_enabled"`
-- `tests/test_dom_integration.py` is the only suite needing a live browser; it opens local fixtures from `tests/fixtures/` in the 9222 instance and skips when the port is closed.
-- `v07/tests/*` are `__main__` scripts importing a sibling `_common`; do not run bare `pytest` outside `tests/`.
-- CI (`.github/workflows/python-package.yml`) runs every branch on Ubuntu + Windows, py3.11/3.12: byte-compile → flake8 `E9,F63,F7,F82` → `pytest --timeout=120` → low-RAM script, plus a config-integrity job. Python 3.9/3.10 are unsupported (PEP 604 annotations). Add any new directory to `TARGETS`.
-
-## Encoding and generated files
-
-- Readers use `utf-8-sig`, but the five JSON config files must stay **BOM-free** (CI enforces it). On Windows avoid `Set-Content -Encoding UTF8`; it writes a BOM, which has broken config loading twice.
-- `results/`, `reports/`, `*.jsonl`, `*.png`, `*.json.bak`, `*.checkpoint` are gitignored. `data/default_banner.png` is a tracked source asset, not an output.
-- Store throwaway screenshots in `tmp_snapshots/`.
+`browserclaw_control.json` ships with `social_settings.dry_run: false` but policy publish switches `false` and approval required. Do not flip both policy switches without explicit operator intent.
