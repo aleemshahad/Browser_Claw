@@ -363,7 +363,7 @@ def test_role_key_slug_matches_role_manager_normalization():
 
 
 def _ui_script():
-    html = (BASE / "panel" / "static" / "index.html").read_text(encoding="utf-8")
+    html = (BASE / "web" / "static" / "index.html").read_text(encoding="utf-8")
     blocks = re.findall(r"<script>(.*?)</script>", html, re.S)
     assert len(blocks) == 1, "expected exactly one inline script block"
     return blocks[0]

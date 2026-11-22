@@ -598,14 +598,12 @@ def test_bandit_choose_arm_tolerates_full_exclusion():
 
 
 def test_external_repos_never_shadow_this_projects_modules():
-    r"""Regression: skills.handlers used to sys.path.insert(0, ...).
+    """The project root stays ahead of external repos on sys.path.
 
-    Both external repos contain a main.py, so prepending them made a later
-    `import main` resolve to E:\Social_media_Automation\main.py. Anything
-    imported after skills.handlers silently got the wrong module.
+    Legacy skill handlers used to prepend unrelated repositories, so a later
+    `import main` resolved to someone else's main.py. The import is now rooted
+    at this package and the canonical implementation lives in core.cycle.
     """
-    import skills.handlers  # noqa: F401  (imported for the side effect)
-
     project_root = str(Path(__file__).resolve().parents[1])
     for repo in (r"E:\Social_media_Automation", r"E:\BrowserClaw-vedio_poster"):
         if repo in sys.path:
@@ -615,7 +613,7 @@ def test_external_repos_never_shadow_this_projects_modules():
 
     import main as project_main
 
-    assert Path(project_main.__file__).resolve().parent == Path(project_root)
+    assert Path(project_main.BASE).resolve() == Path(project_root)
     assert hasattr(project_main, "load_flows")
 
 

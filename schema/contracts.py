@@ -69,7 +69,7 @@ class ActionContract(BaseModel):
 
     contract_id: str = Field(..., min_length=1, max_length=64)
     target_platform: str = Field(
-        ..., pattern="^(facebook|x|linkedin|mt5|twitter|instagram)$"
+        ..., pattern="^[a-z][a-z0-9_]{0,62}$"
     )
     steps: List[AtomicStep] = Field(default_factory=list, min_length=1)
     max_retries: int = Field(default=2, ge=0, le=10)

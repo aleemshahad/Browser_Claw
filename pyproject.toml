@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "browserclaw"
+version = "1.0.0"
+description = "Environment-aware browser automation with deterministic skills and a slash-command CLI"
+requires-python = ">=3.10"
+dependencies = [
+  "websockets>=12.0",
+  "pydantic>=2.0",
+]
+
+[project.scripts]
+browserclaw = "cli.app:main"
+
+[tool.setuptools]
+packages = [
+  "agent", "bridge", "browser", "cli", "core", "core.knowledge", "panel",
+  "schema", "skills", "skills.platform_skills", "web",
+]

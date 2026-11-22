@@ -169,24 +169,21 @@ def resolve_discord_webhook(cfg: Dict[str, Any]) -> str:
     return url
 
 
-def apply_browser_config_to_chrome_manager(cfg: Dict[str, Any]) -> None:
-    """Update the ChromeManager singleton with paths from browserclaw_control.json.
+def apply_browser_config_to_session(cfg: Dict[str, Any]) -> None:
+    """Apply browser config to the environment-aware CDP session resolver.
 
-    Must be called before ChromeManager.launch() is invoked.
+    The old ChromeManager/Selenium singleton is gone. BrowserClaw attaches to
+    an existing manual-login session (local or remote CDP) instead.
     """
-    try:
-        from browser.chrome_manager import ChromeManager
-        cm = ChromeManager()
-        browser_cfg = cfg.get("browser", {})
-        profile = browser_cfg.get("chrome_profile_path")
-        if profile:
-            cm.profile_path = profile
-        port = browser_cfg.get("debugger_port")
-        if port is not None:
-            cm.debugger_port = int(port)
-        page_load_timeout = browser_cfg.get("page_load_timeout")
-        if page_load_timeout is not None:
-            cm.page_load_timeout = float(page_load_timeout)
-        logger.info("ChromeManager config applied — profile=%s port=%d", cm.profile_path, cm.debugger_port)
-    except Exception as exc:
-        logger.warning("Failed to apply browser config to ChromeManager: %s", exc)
+    from core import environment
+
+    browser_cfg = cfg.get("browser", {}) or {}
+    if browser_cfg.get("chrome_profile_path"):
+        logger.info(
+            "Profile for manual login: %s", browser_cfg["chrome_profile_path"]
+        )
+    logger.info("CDP endpoint: %s", environment.detect().cdp_url)
+
+
+# Backward-compatible name for callers that still use the legacy helper.
+apply_browser_config_to_chrome_manager = apply_browser_config_to_session

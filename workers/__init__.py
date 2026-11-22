@@ -1,1 +1,0 @@
-"""BrowserClaw worker package."""

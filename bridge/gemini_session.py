@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from browser.cdp_engine import CDPEngine, find_page_target
+from core.browser import CDPEngine, find_page_target
 
 logger = logging.getLogger("BrowserClaw.gemini")
 

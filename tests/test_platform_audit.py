@@ -17,11 +17,8 @@ from core.audit import (
     PLATFORM_SPECS,
     PlatformAuditor,
     acquire_social_tab,
-    build_account_chooser_js,
     build_anchor_probe_js,
     build_auth_probe_js,
-    build_google_trigger_js,
-    build_label_click_js,
     load_status,
     prune_test_junk,
     record_anchor,
@@ -183,18 +180,6 @@ def test_auth_probe_injects_per_platform_markers():
         assert "login form" in js
 
 
-def test_google_trigger_finds_buttons_and_iframes():
-    js = build_google_trigger_js()
-    assert "continue with google" in js
-    assert "accounts.google.com" in js
-    assert "elementFromPoint" in js
-
-
-def test_account_chooser_refuses_password_challenge():
-    js = build_account_chooser_js()
-    assert "input[type=\"password\"]" in js
-    assert "password: true" in js
-    assert "data-identifier" in js
 
 
 def test_anchor_probe_covers_all_five_roles():
@@ -205,11 +190,6 @@ def test_anchor_probe_covers_all_five_roles():
     assert "file" in js  # hidden file inputs allowed
     assert "pathOf" in js
 
-
-def test_label_click_js_matches_exact_labels_only():
-    js = build_label_click_js(["Continue", "Skip"])
-    assert "t === w" in js
-    assert "continue" in js and "skip" in js
 
 
 def test_no_js_builder_contains_line_comments():
@@ -222,9 +202,6 @@ def test_no_js_builder_contains_line_comments():
     from core.runner import build_selector_probe_js
     samples = [
         build_auth_probe_js("x"),
-        build_google_trigger_js(),
-        build_account_chooser_js(),
-        build_label_click_js(["Continue"]),
         build_anchor_probe_js("x"),
         build_selector_probe_js("button", True),
     ]
@@ -275,8 +252,7 @@ def test_record_anchor_skips_exact_duplicate(temp_cache):
 async def test_authenticated_platform_maps_and_persists(temp_cache,
                                                          temp_status):
     cdp = MockCDP(anchors=ANCHOR_RESULT)
-    auditor = PlatformAuditor(cdp, cache=temp_cache, status_path=temp_status,
-                              onboard=False)
+    auditor = PlatformAuditor(cdp, cache=temp_cache, status_path=temp_status)
     rec = await auditor.audit_platform("x", "https://x.com/home")
     assert rec["auth_status"] == "AUTHENTICATED"
     assert rec["anchors_mapped"] is True
@@ -298,13 +274,12 @@ async def test_authenticated_platform_maps_and_persists(temp_cache,
 
 
 @pytest.mark.asyncio
-async def test_anon_platform_without_onboard_skips_anchor_mapping(
+async def test_anon_platform_skips_anchor_mapping(
         temp_cache, temp_status):
     cdp = MockCDP(auth={"status": "ANON", "evidence": "login form: x",
                         "url": "https://x.com/i/flow/login"},
                   anchors=ANCHOR_RESULT)
-    auditor = PlatformAuditor(cdp, cache=temp_cache, status_path=temp_status,
-                              onboard=False)
+    auditor = PlatformAuditor(cdp, cache=temp_cache, status_path=temp_status)
     rec = await auditor.audit_platform("x", "https://x.com/home")
     assert rec["auth_status"] == "ANON"
     assert rec["anchors_mapped"] is False
@@ -315,90 +290,12 @@ async def test_anon_platform_without_onboard_skips_anchor_mapping(
 async def test_failed_navigation_is_recorded_not_raised(temp_cache,
                                                         temp_status):
     cdp = MockCDP(navigate_ok=False)
-    auditor = PlatformAuditor(cdp, cache=temp_cache, status_path=temp_status,
-                              onboard=False)
+    auditor = PlatformAuditor(cdp, cache=temp_cache, status_path=temp_status)
     rec = await auditor.audit_platform("reddit", PLATFORMS["reddit"])
     assert rec["auth_status"] == "UNREACHABLE"
     assert load_status(temp_status)["reddit"]["auth_status"] == "UNREACHABLE"
 
 
-@pytest.mark.asyncio
-async def test_onboard_clicks_google_and_records_method(temp_cache,
-                                                        temp_status,
-                                                        monkeypatch):
-    monkeypatch.setattr("core.audit.list_page_targets", lambda: [])
-    cdp = MockCDP(
-        auth={"status": "ANON", "evidence": "login", "url": "https://x"},
-        google_trigger={"x": 10, "y": 20, "label": "Continue with Google"},
-        chooser={"x": 30, "y": 40, "label": "user@example.com"},
-        anchors=ANCHOR_RESULT,
-    )
-    # First probe (pre-onboard) says ANON; later probes say AUTHENTICATED.
-    probes = [
-        {"status": "ANON", "evidence": "login form", "url": "u"},
-        {"status": "AUTHENTICATED", "evidence": "marker", "url": "u"},
-        {"status": "AUTHENTICATED", "evidence": "marker", "url": "u"},
-    ]
-    idx = {"n": 0}
-    real_eval = cdp.eval_js
-
-    async def scripted(script, timeout_sec=None, **kw):
-        if "login form" in script or "'AUTHENTICATED'" in script:
-            out = probes[min(idx["n"], len(probes) - 1)]
-            idx["n"] += 1
-            return out
-        return await real_eval(script, timeout_sec=timeout_sec, **kw)
-
-    cdp.eval_js = scripted
-    auditor = PlatformAuditor(cdp, cache=temp_cache, status_path=temp_status,
-                              onboard=True, popup_wait_sec=0.05,
-                              poll_sec=0.01)
-    rec = await auditor.audit_platform("medium", PLATFORMS["medium"])
-    assert rec["auth_status"] == "AUTHENTICATED"
-    assert rec["auth_method"] == "google_oauth"
-    # The Google trigger was actually clicked via real CDP mouse events.
-    assert any(params.get("type") == "mousePressed"
-               for _, params in cdp.send_cmd_calls if params)
-
-
-@pytest.mark.asyncio
-async def test_password_challenge_logs_manual_marker(temp_cache, temp_status,
-                                                     caplog, monkeypatch):
-    monkeypatch.setattr("core.audit.list_page_targets", lambda: [])
-    cdp = MockCDP(
-        auth={"status": "ANON", "evidence": "login", "url": "https://x"},
-        google_trigger={"x": 10, "y": 20, "label": "Continue with Google"},
-        chooser={"password": True},
-    )
-    auditor = PlatformAuditor(cdp, cache=temp_cache, status_path=temp_status,
-                              onboard=True, popup_wait_sec=0.05,
-                              poll_sec=0.01)
-    import logging
-    with caplog.at_level(logging.WARNING, logger="BrowserClaw.audit"):
-        rec = await auditor.audit_platform("quora", PLATFORMS["quora"])
-    assert rec["auth_method"] == "manual_required"
-    assert MANUAL_PREFIX in caplog.text
-
-
-REST_NO_TEXTBOX = {
-    "post_box_trigger": {"found": True, "selector": 'div[aria-label^="Create"]',
-                         "label": "Create a post", "source": "exact"},
-    "text_input": {"found": False},
-    "media_upload_btn": {"found": False},
-    "submit_button": {"found": False},
-    "group_search_input": {"found": False},
-}
-
-COMPOSER_OPEN = {
-    "post_box_trigger": {"found": False},
-    "text_input": {"found": True, "selector": 'div[role="textbox"]',
-                   "label": "", "source": "exact"},
-    "media_upload_btn": {"found": True, "selector": 'input[type="file"]',
-                         "label": "", "source": "exact"},
-    "submit_button": {"found": True, "selector": 'div[aria-label="Post"]',
-                      "label": "Post", "source": "exact"},
-    "group_search_input": {"found": False},
-}
 
 
 @pytest.mark.asyncio
@@ -406,8 +303,7 @@ async def test_composer_open_maps_scoped_anchors(temp_cache, temp_status):
     """text_input/submit only exist in the open composer: open, map, Escape."""
     from core.policy import Policy
     cdp = MockCDP(anchors_seq=[REST_NO_TEXTBOX, COMPOSER_OPEN])
-    auditor = PlatformAuditor(cdp, cache=temp_cache, status_path=temp_status,
-                              onboard=False, poll_sec=0.01,
+    auditor = PlatformAuditor(cdp, cache=temp_cache, status_path=temp_status, poll_sec=0.01,
                               policy=Policy(dry_run=False))
     rec = await auditor.audit_platform("facebook", PLATFORMS["facebook"])
     assert rec["anchors_mapped"] is True
@@ -431,8 +327,7 @@ async def test_policy_denial_skips_composer_open(temp_cache, temp_status):
     policy = Policy(dry_run=False, allow_live_actions=False,
                     allow_publish=False, forbidden_actions=frozenset(
                         {"ENSURE_COMPOSER"}))
-    auditor = PlatformAuditor(cdp, cache=temp_cache, status_path=temp_status,
-                              onboard=False, poll_sec=0.01, policy=policy)
+    auditor = PlatformAuditor(cdp, cache=temp_cache, status_path=temp_status, poll_sec=0.01, policy=policy)
     rec = await auditor.audit_platform("facebook", PLATFORMS["facebook"])
     assert cdp.click_calls == []
     assert cdp.key_calls == []

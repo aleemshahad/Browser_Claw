@@ -38,7 +38,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from browser.cdp_engine import CDPEngine, list_page_targets
+from core.browser import CDPEngine, list_page_targets
 from core.audit import (
     ALIAS_INTENTS,
     ANCHOR_INTENTS,
