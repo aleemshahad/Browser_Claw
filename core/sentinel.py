@@ -10,7 +10,7 @@ import logging
 import time
 from typing import Any, Dict, List, Optional
 
-from browser.cdp_engine import CDPEngine
+from core.browser import CDPEngine
 
 logger = logging.getLogger("BrowserClaw.sentinel")
 

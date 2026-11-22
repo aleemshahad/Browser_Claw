@@ -13,7 +13,7 @@ import logging
 import random
 from typing import Any, Dict, List, Optional
 
-from browser.cdp_engine import CDPEngine
+from core.browser import CDPEngine
 from core import diagnostics
 from core.sentinel import (
     composer_is_mounting,

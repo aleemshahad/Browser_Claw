@@ -1,15 +1,11 @@
-"""BrowserClaw localhost Control Panel.
+"""Compatibility namespace for the Control Panel (canonical package: web)."""
 
-A dependency-free configuration front end for the existing BrowserClaw codebase.
+import sys
 
-This package deliberately owns *nothing* about BrowserClaw behaviour. It reads and
-writes the same configuration files the real agent already consumes, so a change
-made here changes what `python main.py` does. No simulation, no shadow config.
+from web import config_store as _config_store
+from web import server as _server
 
-Layout:
-    panel/config_store.py  typed field schema + real-file read/write
-    panel/server.py        stdlib HTTP server and JSON API
-    panel/static/          the single-page UI (no build step, no CDN)
-"""
+sys.modules[__name__ + ".config_store"] = _config_store
+sys.modules[__name__ + ".server"] = _server
 
 __all__ = ["config_store", "server"]

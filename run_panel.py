@@ -1,17 +1,22 @@
-"""Launcher for the BrowserClaw localhost Control Panel.
+"""Launcher for the BrowserClaw localhost Control Panel (web dashboard).
 
-Run with no arguments:
+Run with no arguments::
 
     python run_panel.py
 
 Then open http://127.0.0.1:8770/
 
-This starts only the panel. It does not start the automation - the panel edits
-the real config and `python main.py` (or the Run button in the panel's status
-bar) reads it. Keeping the two separate means you can safely inspect and change
-settings while no browser session is live.
+This starts only the dashboard. It does not start automation: the panel edits
+the real config files that the CLI and the cycle runner read. Keeping the two
+separate means settings can be inspected and changed safely while no browser
+session is live.
 
-Flags exist but are optional: --host, --port, --no-browser.
+Preferred entry points:
+
+    browserclaw /panel          # CLI command (opens the same dashboard)
+    python run_panel.py         # direct launcher, kept for compatibility
+
+Flags are optional: --host, --port, --no-browser.
 """
 
 import argparse
@@ -23,7 +28,7 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
 
-from panel.server import serve  # noqa: E402
+from web.server import serve  # noqa: E402
 
 
 def main(argv=None) -> int:

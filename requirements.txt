@@ -1,16 +1,8 @@
-# BrowserClaw v09 Ultra-Low Footprint Browser & OS Autonomous Agent
-# Minimal dependencies - CPU-first, scratch-built
-# Target: Intel Core 2 Quad, 4GB RAM, Integrated GPU, Windows
-
-numpy>=1.21.0
-# Core browser automation - WebSocket CDP (zero Selenium)
+# BrowserClaw runtime dependencies.
+# Browser control is CDP over websockets on port 9222 - no Selenium/Playwright.
+# Model calls use stdlib urllib; only transport + schema validation are pinned.
 websockets>=12.0
-# Strict Action Contract Schema
 pydantic>=2.0
-# Win32 MT5 Watchdog
-pywin32>=306
-# Legacy Selenium kept for backward compat (not used in v09)
-selenium>=4.10.0
-requests>=2.31.0
-# Optional Groq training supervisor
-groq>=0.9
+
+# Optional local tooling (not imported by the runtime):
+# pytest, pytest-timeout, pytest-asyncio, flake8, Pillow

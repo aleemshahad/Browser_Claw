@@ -253,7 +253,7 @@ def find_whatsapp_tab() -> Optional[Dict[str, Any]]:
     only discovery step; the observer itself never navigates or opens tabs.
     """
     try:
-        from browser.cdp_engine import find_page_target
+        from core.browser import find_page_target
     except Exception:  # pragma: no cover - import guard
         return None
     for hint in ("web.whatsapp.com", "whatsapp.com"):
@@ -281,7 +281,7 @@ async def attach_and_observe(*, observe_seconds: float = 0.0,
             "chats": [],
         }
 
-    from browser.cdp_engine import CDPEngine
+    from core.browser import CDPEngine
 
     engine = CDPEngine()
     try:

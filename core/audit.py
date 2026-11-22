@@ -1,35 +1,19 @@
-"""Autonomous CDP platform audit: session check, one-click onboarding, anchor mapping.
+"""Read-only CDP platform session audit and anchor mapping.
 
-Attaches to the EXISTING Chrome instance on the debugger port (default 9222).
-It never launches a browser, never uses Selenium, and drives every platform
-through ONE reusable tab so a 4GB machine only pays for a single page.
+Attach to the EXISTING Chrome instance on the debugger port (default 9222).
+The audit never launches a browser, never uses Selenium, and never automates
+account login. If a platform session is anonymous, the operator is told to log
+in manually; the audit records MANUAL_AUTH_REQUIRED and moves on.
 
-Per platform the audit does three things:
-
-1. Session audit.  A DOM probe classifies the session as AUTHENTICATED,
-   ANON, or UNKNOWN using per-platform signed-in markers and login-form
-   markers.  Nothing is clicked unless the probe says the session is not
-   authenticated.
-2. One-click onboarding (best effort).  When a session is ANON the auditor
-   looks for a visible "Continue with Google" / "Sign in with Google" trigger
-   (in-page button, [role=button], anchor, or a Google iframe rect clicked by
-   coordinates), clicks it exactly once, follows a popup/same-tab redirect to
-   accounts.google.com, picks the default account, and re-probes.  It never
-   types a password and never solves an SMS/2FA challenge: those cases are
-   logged as [MANUAL_AUTH_REQUIRED: <platform>] and the sweep moves on.
-3. Anchor mapping.  When a session is AUTHENTICATED one JS evaluation maps
-   the five operator-requested anchors (post_box_trigger, text_input,
-   media_upload_btn, submit_button, group_search_input) using exact
-   platform selectors first and the offline keyword vocabulary from
-   core.knowledge.platform_signatures as the universal fallback.  Working
-   selectors are persisted to config/ui_anchors_cache.json through the
-   existing AnchorCache (so the local explorer picks them up too), and the
-   authentication outcome is persisted to config/platform_status.json.
+One reusable tab maps five UI anchors per platform using exact platform
+selectors first and offline keyword vocabulary as fallback. Working selectors
+are cached in config/ui_anchors_cache.json and session status in
+config/platform_status.json.
 
 Run it with::
 
     python -m core.audit
-    python -m core.audit --platforms facebook,x --no-onboard
+    python -m core.audit --platforms facebook,x
 """
 
 import argparse
@@ -43,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from browser.cdp_engine import (
+from core.browser import (
     CDPEngine,
     close_tab,
     find_page_target,
@@ -272,18 +256,6 @@ PLATFORM_SPECS: Dict[str, Dict[str, Any]] = {
     },
 }
 
-GOOGLE_TRIGGER_HINTS: List[str] = [
-    "continue with google", "sign in with google", "log in with google",
-    "login with google", "google",
-]
-
-ONBOARDING_DISMISS_LABELS: List[str] = [
-    "continue", "done", "skip", "not now", "start exploring",
-    "accept all cookies", "allow all cookies", "i agree", "got it",
-]
-
-OAUTH_CONSENT_LABELS: List[str] = ("continue", "allow", "accept", "yes")
-
 # Manual-intervention markers the operator is told about verbatim.
 MANUAL_PREFIX = "[MANUAL_AUTH_REQUIRED"
 
@@ -321,113 +293,6 @@ def build_auth_probe_js(platform: str) -> str:
         "                   evidence: 'marker: ' + hit, url: location.href}; } "
         "return {status: 'UNKNOWN', evidence: 'no marker, no login form', "
         "        url: location.href}; "
-        "})()"
-    )
-
-
-def build_google_trigger_js() -> str:
-    """Return JS that finds a Google sign-in trigger (button/anchor/iframe).
-
-    Evaluates to {x, y, label} for the best visible, hittable candidate, or
-    null.  Cross-origin Google Identity iframes cannot be inspected from the
-    page context, but an Input event at their viewport coordinates still
-    lands inside them, so the iframe rect itself is the click target.
-    """
-    hints = json.dumps(GOOGLE_TRIGGER_HINTS)
-    return (
-        "(() => { "
-        "const hints = " + hints + "; "
-        "const visRect = (el) => { const r = el.getBoundingClientRect(); "
-        "  if (r.width < 8 || r.height < 8) return null; "
-        "  if (r.bottom < 0 || r.right < 0 || r.top > window.innerHeight "
-        "      || r.left > window.innerWidth) return null; return r; }; "
-        "const hit = (r) => { const el = document.elementFromPoint("
-        "  r.left + r.width / 2, r.top + r.height / 2); return !!el; }; "
-        "const nodes = Array.from(document.querySelectorAll("
-        "  'button, a, [role=\"button\"], input[type=\"button\"]')); "
-        "for (const el of nodes) { "
-        "  const text = ((el.innerText || '') + ' ' + "
-        "    (el.getAttribute('aria-label') || '')).toLowerCase().trim(); "
-        "  if (!text || !hints.some(h => text.includes(h))) continue; "
-        "  const r = visRect(el); if (!r) continue; "
-        "  if (!hit(r)) continue; "
-        "  el.scrollIntoView({block: 'center'}); "
-        "  const rr = el.getBoundingClientRect(); "
-        "  return {x: rr.left + rr.width / 2, y: rr.top + rr.height / 2, "
-        "          label: text.slice(0, 60)}; "
-        "} "
-        "const frames = Array.from(document.querySelectorAll('iframe')); "
-        "for (const f of frames) { "
-        "  const src = (f.getAttribute('src') || '').toLowerCase(); "
-        "  if (!src.includes('accounts.google.com') "
-        "      && !src.includes('google.com/o/oauth')) continue; "
-        "  const r = visRect(f); if (!r) continue; "
-        "  return {x: r.left + r.width / 2, y: r.top + r.height / 2, "
-        "          label: 'google-iframe'}; "
-        "} "
-        "return null; "
-        "})()"
-    )
-
-
-def build_account_chooser_js() -> str:
-    """Return JS for the accounts.google.com chooser page.
-
-    Evaluates to {x, y, label} of the first account row, {password: true}
-    when a password challenge is showing (never touched), or null.
-    """
-    return (
-        "(() => { "
-        "if (document.querySelector('input[type=\"password\"]')) "
-        "  return {password: true}; "
-        "const rows = Array.from(document.querySelectorAll("
-        "  'div[data-identifier], li[data-identifier], "
-        "   div[role=\"link\"][data-id]')); "
-        "for (const el of rows) { "
-        "  const r = el.getBoundingClientRect(); "
-        "  if (r.width < 8 || r.height < 8) continue; "
-        "  el.scrollIntoView({block: 'center'}); "
-        "  const rr = el.getBoundingClientRect(); "
-        "  return {x: rr.left + rr.width / 2, y: rr.top + rr.height / 2, "
-        "          label: (el.getAttribute('data-identifier') || "
-        "                  'account-row').slice(0, 60)}; "
-        "} "
-        "return null; "
-        "})()"
-    )
-
-
-def build_label_click_js(labels: List[str]) -> str:
-    """Return JS that finds the best visible button/anchor matching `labels`.
-
-    Evaluates to {x, y, label} or null.  Used for OAuth consent 'Continue'
-    and for dismissing fresh-account onboarding popups.
-    """
-    return (
-        "(() => { "
-        "const want = " + json.dumps([s.lower() for s in labels]) + "; "
-        "const nodes = Array.from(document.querySelectorAll("
-        "  'button, a, [role=\"button\"]')); "
-        "let best = null, bestArea = Infinity; "
-        "for (const el of nodes) { "
-        "  const t = (el.innerText || el.getAttribute('aria-label') || '')"
-        ".toLowerCase().trim(); "
-        "  if (!t || !want.some(w => t === w)) continue; "
-        "  const b = el.closest('button') || el; "
-        "  if (b.disabled || b.getAttribute('aria-disabled') === 'true') "
-        "    continue; "
-        "  const r = b.getBoundingClientRect(); "
-        "  if (r.width < 8 || r.height < 8) continue; "
-        "  if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 "
-        "      || r.left > window.innerWidth) continue; "
-        "  const area = r.width * r.height; "
-        "  if (area < bestArea) { bestArea = area; best = {el: b, r: r}; } "
-        "} "
-        "if (!best) return null; "
-        "best.el.scrollIntoView({block: 'center'}); "
-        "const rr = best.el.getBoundingClientRect(); "
-        "return {x: rr.left + rr.width / 2, y: rr.top + rr.height / 2, "
-        "        label: (best.el.innerText || '').trim().slice(0, 60)}; "
         "})()"
     )
 
@@ -620,24 +485,22 @@ def record_anchor(cache: AnchorCache, intent: str, selector: str,
 # ---------------------------------------------------------------------------
 
 class PlatformAuditor:
-    """Drives the session-audit -> onboarding -> anchor-map loop per platform.
+    """Drives a session-audit -> anchor-map loop per platform.
 
-    `cdp` is a connected CDPEngine attached to the ONE reusable tab.  The
+    `cdp` is a connected CDPEngine attached to the ONE reusable tab. The
     auditor navigates that tab between platforms; it never opens a second
-    content tab.  The only extra target it may touch is a Google OAuth popup
-    that its own click created, and that popup is closed again.
+    content tab and never automates account login.
     """
 
     def __init__(self, cdp: CDPEngine, cache: Optional[AnchorCache] = None,
-                 status_path: Path = STATUS_PATH, onboard: bool = True,
+                 status_path: Path = STATUS_PATH,
                  popup_wait_sec: float = 15.0, poll_sec: float = 2.0,
                  policy: Any = None):
         self.cdp = cdp
         self.cache = cache if cache is not None else AnchorCache(DEFAULT_CACHE_PATH)
         self.status_path = Path(status_path)
-        self.onboard = onboard
         self.popup_wait_sec = popup_wait_sec
-        # Poll cadence for OAuth/onboarding waits. Tests shrink this to ~0.
+        # Poll cadence for SPA settle checks. Tests shrink this to ~0.
         self.poll_sec = poll_sec
         # Policy for the one reversible click this module makes (opening the
         # composer to map its scoped anchors). None means permissive-by-
@@ -646,165 +509,6 @@ class PlatformAuditor:
         self.status: Dict[str, Any] = load_status(self.status_path)
 
     # -- low-level helpers -------------------------------------------------
-
-    async def _click_xy(self, point: Dict[str, Any], label: str) -> bool:
-        """Click viewport coordinates with real CDP mouse events."""
-        try:
-            x, y = point["x"], point["y"]
-            for method, params in [
-                ("Input.dispatchMouseEvent",
-                 {"type": "mouseMoved", "x": x, "y": y}),
-                ("Input.dispatchMouseEvent",
-                 {"type": "mousePressed", "x": x, "y": y,
-                  "button": "left", "clickCount": 1}),
-                ("Input.dispatchMouseEvent",
-                 {"type": "mouseReleased", "x": x, "y": y,
-                  "button": "left", "clickCount": 1}),
-            ]:
-                await self.cdp.session._send_cmd(method, params)
-            logger.info("Clicked %s at (%d, %d)", label, int(x), int(y))
-            return True
-        except Exception as exc:
-            logger.warning("Coordinate click failed (%s): %s", label, exc)
-            return False
-
-    async def _probe_auth(self, platform: str) -> Dict[str, Any]:
-        result = await self.cdp.eval_js(
-            build_auth_probe_js(platform), timeout_sec=10.0)
-        if not isinstance(result, dict):
-            return {"status": "UNKNOWN", "evidence": "probe returned nothing",
-                    "url": ""}
-        return result
-
-    # -- onboarding ---------------------------------------------------------
-
-    async def _handle_google_page(self, platform: str) -> bool:
-        """Handle an accounts.google.com page on the attached session.
-
-        Picks the default account row when the chooser is showing.  Returns
-        True when a password/2FA challenge was hit (caller logs the manual
-        marker), False otherwise.
-        """
-        for _ in range(4):
-            await asyncio.sleep(self.poll_sec)
-            info = await self.cdp.eval_js(
-                "({url: location.href, host: location.host})",
-                timeout_sec=8.0)
-            host = str((info or {}).get("host", ""))
-            if "accounts.google.com" not in host:
-                return False
-            result = await self.cdp.eval_js(
-                build_account_chooser_js(), timeout_sec=8.0)
-            if isinstance(result, dict) and result.get("password"):
-                logger.warning("%s: Google password challenge; never typing "
-                               "credentials", platform)
-                return True
-            if isinstance(result, dict) and "x" in result:
-                if not await self._click_xy(result, f"google-account:{result.get('label', '')}"):
-                    return True
-                await asyncio.sleep(self.poll_sec)
-                continue
-            consent = await self.cdp.eval_js(
-                build_label_click_js(list(OAUTH_CONSENT_LABELS)),
-                timeout_sec=8.0)
-            if isinstance(consent, dict) and "x" in consent:
-                logger.info("OAuth consent click: %s", consent.get("label"))
-                await self._click_xy(consent, "oauth-consent")
-                await asyncio.sleep(self.poll_sec)
-        return False
-
-    async def _follow_oauth(self, platform: str,
-                            before_ids: List[str]) -> Optional[str]:
-        """Wait for and drive the Google popup the sign-in click created.
-
-        Returns "manual_required" on password/2FA, "handled" when the popup
-        was processed, or None when no popup appeared (same-tab flow).
-        """
-        deadline = time.monotonic() + self.popup_wait_sec
-        popup = None
-        while time.monotonic() < deadline:
-            await asyncio.sleep(min(self.poll_sec, 1.0))
-            for t in list_page_targets():
-                tid = t.get("id", "")
-                if tid and tid not in before_ids:
-                    url = str(t.get("url", "")).lower()
-                    if "google" in url or "oauth" in url:
-                        popup = t
-                        break
-            if popup:
-                break
-        if not popup:
-            return None
-        logger.info("Google OAuth popup opened: %s",
-                    str(popup.get("url", ""))[:80])
-        main_engine = self.cdp
-        fresh: Optional[CDPEngine] = None
-        try:
-            fresh = CDPEngine(host=main_engine.host, port=main_engine.port)
-            if not await fresh.connect(target=popup):
-                return "handled"
-            self.cdp = fresh
-            manual = await self._handle_google_page(platform)
-            return "manual_required" if manual else "handled"
-        finally:
-            # Restore the main tab session and close the popup we created.
-            self.cdp = main_engine
-            if fresh is not None and fresh is not main_engine:
-                try:
-                    await fresh.close()
-                except Exception:
-                    pass
-            close_tab(popup.get("id", ""))
-
-    async def _dismiss_onboarding(self) -> None:
-        """Best-effort dismissal of fresh-account popups (max 3 clicks)."""
-        for _ in range(3):
-            point = await self.cdp.eval_js(
-                build_label_click_js(ONBOARDING_DISMISS_LABELS),
-                timeout_sec=8.0)
-            if not isinstance(point, dict) or "x" not in point:
-                return
-            logger.info("Dismissing onboarding popup: %s",
-                        point.get("label", ""))
-            if not await self._click_xy(point, "onboard-dismiss"):
-                return
-            await asyncio.sleep(self.poll_sec)
-
-    async def _attempt_onboarding(self, platform: str) -> str:
-        """One-click Google sign-in attempt.  Returns the auth_method label."""
-        before_ids = [t.get("id", "") for t in list_page_targets()]
-        try:
-            await self.cdp.bring_to_front()
-        except Exception:
-            pass
-        # SSO buttons render late and often sit below the fold on login
-        # pages. Scroll once, then retry the trigger probe a few times.
-        await self.cdp.eval_js(
-            "window.scrollTo(0, document.body.scrollHeight)", timeout_sec=5.0)
-        point = None
-        for attempt in range(3):
-            point = await self.cdp.eval_js(build_google_trigger_js(),
-                                           timeout_sec=8.0)
-            if isinstance(point, dict) and "x" in point:
-                break
-            await asyncio.sleep(self.poll_sec)
-        if not isinstance(point, dict) or "x" not in point:
-            logger.info("%s: no visible Google sign-in trigger found", platform)
-            return "none"
-        if not await self._click_xy(point, f"google-trigger:{point.get('label', '')}"):
-            return "none"
-        # Same-tab redirect (some platforms navigate instead of popping up).
-        # True here means a password/2FA challenge appeared on the main tab.
-        same_tab_manual = await self._handle_google_page(platform)
-        outcome = await self._follow_oauth(platform, before_ids)
-        await asyncio.sleep(self.poll_sec)
-        probe = await self._probe_auth(platform)
-        if probe.get("status") == "AUTHENTICATED":
-            await self._dismiss_onboarding()
-            return "google_oauth"
-        if same_tab_manual or outcome == "manual_required":
-            return "manual_required"
-        return "none"
 
     # -- anchor mapping -----------------------------------------------------
 
@@ -954,7 +658,7 @@ class PlatformAuditor:
         probe = await self._probe_auth(platform)
         # Settle window: SPAs render their real chrome (login forms, signed-in
         # markers) a beat after the body text appears. UNKNOWN gets one
-        # re-probe before any onboarding decision is made.
+        # re-probe before the auth verdict is recorded.
         if probe.get("status") == "UNKNOWN":
             await asyncio.sleep(self.poll_sec * 2)
             probe = await self._probe_auth(platform)
@@ -962,13 +666,12 @@ class PlatformAuditor:
         evidence = probe.get("evidence", "")
         logger.info("%s auth probe: %s (%s)", platform, status, evidence)
         auth_method = "existing_session"
-        if status != "AUTHENTICATED" and self.onboard:
-            auth_method = await self._attempt_onboarding(platform)
-            probe = await self._probe_auth(platform)
-            status = probe.get("status", "UNKNOWN")
-            evidence = probe.get("evidence", "")
-            logger.info("%s post-onboard probe: %s (%s) method=%s",
-                        platform, status, evidence, auth_method)
+        if status != "AUTHENTICATED":
+            # Login is a human action. Never click SSO, account chooser or
+            # consent controls; only report what the operator must do.
+            auth_method = "manual_login_required"
+            logger.warning("%s %s] — log in manually in the browser, then "
+                           "re-run the audit", MANUAL_PREFIX, platform)
         anchors: Dict[str, Any] = {}
         if status == "AUTHENTICATED":
             anchors = await self._map_anchors(platform)
@@ -983,8 +686,6 @@ class PlatformAuditor:
             "anchors": anchors,
             "audited_at": datetime.now(timezone.utc).isoformat(),
         }
-        if auth_method == "manual_required":
-            logger.warning("%s: %s]", MANUAL_PREFIX, platform)
         if status != "AUTHENTICATED":
             logger.warning("%s: anchors not mapped (session not "
                            "authenticated)", platform)
@@ -1077,7 +778,6 @@ def acquire_social_tab(platforms: Optional[Dict[str, str]] = None) -> Optional[D
 
 
 async def run_audit(platforms: Optional[List[str]] = None,
-                    onboard: bool = True,
                     status_path: Path = STATUS_PATH,
                     cache_path: Path = DEFAULT_CACHE_PATH) -> Dict[str, Any]:
     """Entry point: attach to one existing tab and sweep the platforms."""
@@ -1102,7 +802,7 @@ async def run_audit(platforms: Optional[List[str]] = None,
                            "default Policy for the audit", exc)
         auditor = PlatformAuditor(
             cdp, cache=AnchorCache(Path(cache_path)),
-            status_path=Path(status_path), onboard=onboard, policy=policy)
+            status_path=Path(status_path), policy=policy)
         return await auditor.run(platforms)
     finally:
         await cdp.close()
@@ -1118,9 +818,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Comma-separated subset (default: all of "
              + ",".join(PLATFORMS) + ")")
     parser.add_argument(
-        "--no-onboard", action="store_true",
-        help="Skip the Google one-click sign-in attempt; audit only")
-    parser.add_argument(
         "--status-path", default=str(STATUS_PATH),
         help="Where to write the platform status JSON")
     args = parser.parse_args(argv)
@@ -1131,7 +828,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         results = asyncio.run(run_audit(
             platforms=wanted or None,
-            onboard=not args.no_onboard,
             status_path=Path(args.status_path),
         ))
     except RuntimeError as exc:

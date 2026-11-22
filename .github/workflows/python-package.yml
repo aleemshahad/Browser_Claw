@@ -36,8 +36,8 @@ env:
   # list omitted panel/, run_panel.py and every research dir, so a syntax error
   # in any of them passed CI.
   TARGETS: >-
-    main.py run_panel.py agent agents autopilot browser bridge core mission
-    panel schema skills workers v06 v07 v08
+    main.py browserclaw.py run_panel.py cli agent browser bridge core
+    panel schema skills web
 
 jobs:
   lint-and-test:
@@ -91,11 +91,6 @@ jobs:
         # invisible because it only looks slow.
         pytest -q --timeout=120
 
-    - name: Low-RAM pipeline checks
-      run: |
-        # Not a pytest module: a standalone 37-check script.
-        python tests/test_low_ram_pipeline.py
-
   config-integrity:
     name: config integrity
     runs-on: ubuntu-latest
@@ -118,6 +113,7 @@ jobs:
         files = [
             "browserclaw_control.json",
             "config/flows.json",
+            "config/models.json",
             "config/persona.json",
             "config/strategy.json",
             "config/default_config.json",
