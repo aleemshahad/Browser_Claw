@@ -11,8 +11,10 @@ The executor NEVER logs in. It attaches to a session the operator already has.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote, urlparse
@@ -36,8 +38,16 @@ def _control() -> Dict[str, Any]:
         return {}
 
 
+_SAFE_SKILL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+
 def _artifact_path(skill_id: str, filename: str) -> Path:
-    target = RESULTS_DIR / skill_id.replace(".", "_") / Path(filename).name
+    if not _SAFE_SKILL_ID.fullmatch(str(skill_id or "")):
+        raise ValueError(f"unsafe skill_id for artifact path: {skill_id!r}")
+    root = RESULTS_DIR.resolve()
+    target = (root / str(skill_id).replace(".", "_") / Path(filename).name).resolve()
+    if target.parent != root and root not in target.parents:
+        raise ValueError("artifact path escapes results directory")
     target.parent.mkdir(parents=True, exist_ok=True)
     return target
 
@@ -117,23 +127,50 @@ def compile_contract(playbook: Playbook, context: Dict[str, Any]) -> ActionContr
             raise ValueError(
                 "A publishing playbook must include WAIT_UNTIL POST_MOUNTED"
             )
+    raw_id = f"skill-{playbook.skill_id}".replace(".", "-")
+    if len(raw_id) > 64:
+        digest = hashlib.sha256(raw_id.encode("utf-8")).hexdigest()[:8]
+        raw_id = raw_id[:55] + "-" + digest
     return ActionContract(
-        contract_id=f"skill-{playbook.skill_id}".replace(".", "-")[:64],
+        contract_id=raw_id,
         target_platform=playbook.platform,
         steps=steps,
         max_retries=2,
     )
 
 
+def _normal_host(value: str) -> str:
+    """Normalise one hostname for exact comparison; never remove inner 'www.'."""
+    try:
+        host = (urlparse(value).hostname or "").lower().rstrip(".")
+    except Exception:
+        return ""
+    return host[4:] if host.startswith("www.") else host
+
+
+def _tab_matches(target: Dict[str, Any], host: str) -> bool:
+    if not host:
+        return False
+    try:
+        parsed = urlparse(str(target.get("url", "")))
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https"):
+        return False
+    return _normal_host(parsed.geturl()) == host
+
+
 async def _attach(playbook: Playbook) -> Optional[CDPEngine]:
     """Attach to an existing tab for this platform, or open one if absent."""
-    host = urlparse(playbook.url).netloc.replace("www.", "")
-    targets = [t for t in list_page_targets() if t.get("ws_url")]
-    match = next((t for t in targets if host and host in str(t.get("url", ""))), None)
+    host = _normal_host(playbook.url)
+    targets = [t for t in await asyncio.to_thread(list_page_targets)
+               if t.get("ws_url")]
+    match = next((t for t in targets if _tab_matches(t, host)), None)
     if match is None and playbook.url:
-        open_tab(playbook.url)
-        targets = [t for t in list_page_targets() if t.get("ws_url")]
-        match = next((t for t in targets if host and host in str(t.get("url", ""))), None)
+        await asyncio.to_thread(open_tab, playbook.url)
+        targets = [t for t in await asyncio.to_thread(list_page_targets)
+               if t.get("ws_url")]
+        match = next((t for t in targets if _tab_matches(t, host)), None)
     engine = CDPEngine()
     if match is not None:
         return engine if await engine.connect(target=match) else None
@@ -282,13 +319,18 @@ async def execute(playbook: Playbook, context: Optional[Dict[str, Any]] = None,
         if playbook.mode == "direct":
             return await _execute_direct(engine, playbook, ctx)
         control = _control()
-        dry_run = bool(ctx.get("dry_run", (control.get("social_settings", {}) or {})
-                               .get("dry_run", True)))
+        control_dry = bool((control.get("social_settings", {}) or {}).get("dry_run", True))
+        # Dry-run is monotonic: a control file that asks for it cannot be
+        # overridden by a caller defaulting a context flag to False.
+        dry_run = control_dry or bool(ctx.get("dry_run", False))
         ctx["dry_run"] = dry_run
         contract = compile_contract(playbook, ctx)
         from agent.bandit_supervisor import BanditSupervisor
+        from core.policy import DEFAULT_APPROVALS_PATH, DEFAULT_KILL_SWITCH_PATH
 
-        policy = policy_from_control(control)
+        policy = policy_from_control(
+            control, kill_switch_path=DEFAULT_KILL_SWITCH_PATH,
+            approvals_path=DEFAULT_APPROVALS_PATH)
         supervisor = BanditSupervisor(engine, contract, policy=policy)
         report = await supervisor.supervise()
         return {

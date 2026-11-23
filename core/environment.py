@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -99,18 +100,62 @@ def _has_display() -> bool:
     return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
+def _display_url(url: str) -> str:
+    """Return a log-safe endpoint (no credentials, query or token)."""
+    try:
+        parts = urllib.parse.urlsplit(str(url or ""))
+        host = parts.hostname or ""
+        try:
+            port = parts.port or ""
+        except ValueError:
+            port = ""
+        netloc = f"[{host}]" if ":" in host and not host.startswith("[") else host
+        if port:
+            netloc = f"{netloc}:{port}"
+        return f"{parts.scheme}://{netloc}{parts.path}" if parts.scheme else netloc
+    except Exception:
+        return "<invalid-url>"
+
+
+def _validate_endpoint(raw: str) -> str:
+    """Normalise a CDP base URL; reject unsupported schemes and credentials."""
+    text = str(raw or "").strip()
+    if not text:
+        raise ValueError("empty CDP endpoint")
+    parts = urllib.parse.urlsplit(text if "://" in text else f"http://{text}")
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError(f"unsupported CDP scheme: {parts.scheme!r}")
+    if parts.username or parts.password or parts.query or parts.fragment:
+        raise ValueError("CDP endpoint must not carry credentials or a query")
+    try:
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError as exc:
+        raise ValueError("invalid CDP port") from exc
+    if not 1 <= port <= 65535:
+        raise ValueError("CDP port out of range")
+    host = parts.hostname
+    netloc = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    path = parts.path.rstrip("/")
+    return urllib.parse.urlunsplit((parts.scheme, netloc, path, "", ""))
+
+
 def _configured_endpoint() -> tuple[str, str]:
     env_url = (os.environ.get(CDP_URL_ENV) or "").strip()
     if env_url:
-        return env_url.rstrip("/"), f"env:{CDP_URL_ENV}"
+        try:
+            return _validate_endpoint(env_url), f"env:{CDP_URL_ENV}"
+        except ValueError as exc:
+            logger.error("Ignoring invalid %s (%s)", CDP_URL_ENV, exc)
     browser_cfg = _control().get("browser", {}) or {}
     port = browser_cfg.get("port", browser_cfg.get("debugger_port", DEFAULT_PORT))
     try:
         port = int(port)
     except (TypeError, ValueError):
         port = DEFAULT_PORT
-    host = str(browser_cfg.get("host", "127.0.0.1"))
-    return f"http://{host}:{port}", "browserclaw_control.json"
+    if not 1 <= port <= 65535:
+        port = DEFAULT_PORT
+    host = str(browser_cfg.get("host", "127.0.0.1") or "127.0.0.1")
+    return _validate_endpoint(f"http://{host}:{port}"), "browserclaw_control.json"
 
 
 def detect() -> EnvironmentInfo:
@@ -134,18 +179,24 @@ def detect() -> EnvironmentInfo:
     )
     logger.info(
         "Environment: %s | display=%s | termux=%s | cdp=%s (%s)",
-        info.os_name, info.has_display, info.is_termux, info.cdp_url,
-        info.cdp_url_source,
+        info.os_name, info.has_display, info.is_termux,
+        _display_url(info.cdp_url), info.cdp_url_source,
     )
     return info
 
 
 def cdp_status(base_url: Optional[str] = None, timeout: float = 2.0) -> Dict[str, Any]:
     """Probe a CDP HTTP endpoint. Never raises."""
-    url = (base_url or detect().cdp_url).rstrip("/")
+    raw = (base_url or detect().cdp_url).rstrip("/")
     result: Dict[str, Any] = {
-        "reachable": False, "url": url, "browser": "", "tabs": 0, "error": "",
+        "reachable": False, "url": _display_url(raw), "browser": "", "tabs": 0,
+        "error": "",
     }
+    try:
+        url = _validate_endpoint(raw)
+    except ValueError as exc:
+        result["error"] = str(exc)
+        return result
     try:
         with urllib.request.urlopen(f"{url}/json/version", timeout=timeout) as resp:
             version = json.loads(resp.read().decode("utf-8", "replace"))
@@ -221,6 +272,19 @@ def ensure_session(
             guidance=remote_guidance(data),
         )
 
+    # A remote/explicitly tunnelled endpoint must never trigger a local GUI
+    # launch, even when its address happens to be loopback.
+    endpoint = urllib.parse.urlsplit(data.cdp_url)
+    host = (endpoint.hostname or "").lower()
+    if data.cdp_url_source.startswith("env:") or host not in ("127.0.0.1", "localhost", "::1"):
+        return SessionStatus(
+            ok=False,
+            mode="remote_required",
+            message="Configured CDP endpoint is remote; no local browser was launched.",
+            cdp_url=data.cdp_url,
+            guidance=remote_guidance(data),
+        )
+
     binary = _chrome_binary()
     if not binary:
         return SessionStatus(
@@ -232,7 +296,11 @@ def ensure_session(
         )
 
     profile = profile_dir or data.profile_dir
-    args = [binary, "--remote-debugging-port=9222", "--no-first-run",
+    try:
+        launch_port = endpoint.port or (443 if endpoint.scheme == "https" else 80)
+    except ValueError:
+        launch_port = DEFAULT_PORT
+    args = [binary, f"--remote-debugging-port={launch_port}", "--no-first-run",
             "--no-default-browser-check"]
     if profile:
         args.append(f"--user-data-dir={profile}")

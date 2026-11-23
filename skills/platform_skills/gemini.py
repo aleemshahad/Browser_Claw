@@ -37,6 +37,6 @@ PLAYBOOK = Playbook(
                      critical=False),
         PlaybookStep(action="WAIT_UNTIL", condition="GEMINI_RESPONSE",
                      js=RESPONSE_JS + " ? true : false", timeout_sec=120.0),
-        PlaybookStep(action="EXTRACT", js=RESPONSE_JS, text_key="draft"),
+        PlaybookStep(action="EXTRACT", js=RESPONSE_JS, text_key="draft.txt"),
     ),
 )

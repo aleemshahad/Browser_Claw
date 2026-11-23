@@ -5,8 +5,10 @@ Sources, in order:
 1. Built-in modules under ``skills.platform_skills``.
 2. JSON playbooks in the user skill directory (default ~/.browserclaw/skills,
    override with BROWSERCLAW_SKILLS_DIR).
-3. Python modules in the same directory exporting ``PLAYBOOK``.
-4. Installed packages advertising the ``browserclaw.skills`` entry point.
+3. Python modules in the same directory exporting ``PLAYBOOK``, only when
+   BROWSERCLAW_ALLOW_CODE_SKILLS=1 is set explicitly.
+4. Installed packages advertising the ``browserclaw.skills`` entry point, also
+   gated by the same opt-in.
 
 A broken user skill is skipped with a warning; it never prevents BrowserClaw
 from starting.
@@ -28,6 +30,30 @@ from skills.playbook import Playbook, PlaybookStep
 logger = logging.getLogger("BrowserClaw.skills.loader")
 
 DEFAULT_USER_DIR = Path.home() / ".browserclaw" / "skills"
+CODE_OPTIN_ENV = "BROWSERCLAW_ALLOW_CODE_SKILLS"
+
+
+def _code_skills_enabled() -> bool:
+    return (os.environ.get(CODE_OPTIN_ENV) or "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+def _trusted_dir(folder: Path) -> bool:
+    """Refuse skill directories that other users can write to."""
+    try:
+        stat = folder.stat()
+    except OSError as exc:
+        logger.warning("Cannot stat skill directory %s: %s", folder, exc)
+        return False
+    if os.name == "posix":
+        if hasattr(os, "geteuid") and stat.st_uid != os.geteuid():
+            logger.warning("Skill directory %s is not owned by this user", folder)
+            return False
+        if stat.st_mode & 0o022:
+            logger.warning("Skill directory %s is group/world writable", folder)
+            return False
+    return True
 
 
 def user_skill_dir() -> Path:
@@ -96,6 +122,9 @@ def _load_user_dir(folder: Path) -> Dict[str, Playbook]:
     found: Dict[str, Playbook] = {}
     if not folder.is_dir():
         return found
+    if not _trusted_dir(folder):
+        logger.warning("Ignoring skills from untrusted directory %s", folder)
+        return found
     for path in sorted(folder.glob("*.json")):
         try:
             raw = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -104,8 +133,15 @@ def _load_user_dir(folder: Path) -> Dict[str, Playbook]:
             logger.info("Loaded user playbook %s from %s", playbook.skill_id, path.name)
         except Exception as exc:
             logger.warning("Skipping bad user playbook %s: %s", path.name, exc)
+    if not _code_skills_enabled():
+        logger.info("Python skills disabled; set %s=1 to enable them",
+                    CODE_OPTIN_ENV)
+        return found
     for path in sorted(folder.glob("*.py")):
-        if path.name.startswith("_"):
+        if path.name.startswith("_") or path.is_symlink():
+            continue
+        if not _trusted_dir(path):
+            logger.warning("Skipping untrusted Python skill %s", path.name)
             continue
         spec = importlib.util.spec_from_file_location(f"bc_user_skill_{path.stem}", path)
         if spec is None or spec.loader is None:
@@ -119,13 +155,15 @@ def _load_user_dir(folder: Path) -> Dict[str, Playbook]:
             candidate.validate()
             found[candidate.skill_id] = candidate
             logger.info("Loaded user playbook %s from %s", candidate.skill_id, path.name)
-        except Exception as exc:
+        except BaseException as exc:
             logger.warning("Skipping bad user skill %s: %s", path.name, exc)
     return found
 
 
 def _load_entry_points() -> Dict[str, Playbook]:
     found: Dict[str, Playbook] = {}
+    if not _code_skills_enabled():
+        return found
     try:
         try:
             points = importlib.metadata.entry_points(group="browserclaw.skills")
@@ -145,7 +183,7 @@ def _load_entry_points() -> Dict[str, Playbook]:
                 found[playbook.skill_id] = playbook
             else:
                 raise ValueError("entry point did not return a Playbook")
-        except Exception as exc:
+        except BaseException as exc:
             logger.warning("Skipping skill entry point %s: %s", point.name, exc)
     return found
 

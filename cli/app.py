@@ -50,7 +50,7 @@ SLASH_COMMANDS: Dict[str, str] = {
 }
 
 PLATFORM_COMMANDS = ("facebook", "linkedin", "x", "gmaps", "gemini")
-KNOWN_COMMANDS = set(SLASH_COMMANDS.values()) | {"run", "help"} | set(PLATFORM_COMMANDS)
+KNOWN_COMMANDS = set(SLASH_COMMANDS.values()) | {"run", "cycle", "help"} | set(PLATFORM_COMMANDS)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -94,6 +94,8 @@ def build_parser() -> argparse.ArgumentParser:
     skill.add_argument("skill_id", nargs="?", default="")
     skill.add_argument("--prompt", default="")
     skill.add_argument("--dry-run", action="store_true")
+    skill.add_argument("--live", action="store_true",
+                       help="allow a published post (default: dry run)")
     skill.add_argument("--from", dest="from_path", default="",
                        help="source JSON/python file for 'skill add'")
 
@@ -106,6 +108,12 @@ def build_parser() -> argparse.ArgumentParser:
     approve.add_argument("action_name", nargs="?", default="POST")
     approve.add_argument("--step", type=int, default=None)
     approve.add_argument("--approver", default="operator")
+    approve.add_argument("--target", default="",
+                         help="target platform the approval is bound to")
+    approve.add_argument("--content-hash", default="",
+                         help="fingerprint printed with the NEEDS_APPROVAL warning")
+    approve.add_argument("--ttl", type=float, default=0.0,
+                         help="optional approval lifetime in seconds")
 
     sub.add_parser("kill-switch", help="stop all consequential actions")
     sub.add_parser("release-kill-switch", help="lift the kill switch")
@@ -128,6 +136,7 @@ def _normalize(raw: Sequence[str]) -> List[str]:
     alias = {
         "fb": "facebook", "twitter": "x", "maps": "gmaps",
         "dashboard": "panel", "ls": "skill", "session": "status",
+        "cycle": "run",
     }.get(first.lower(), first.lower())
     return [alias] + args[1:]
 
@@ -168,7 +177,7 @@ def run_command(argv: Sequence[str], *, args: Optional[argparse.Namespace] = Non
         return 0
     if command in PLATFORM_COMMANDS:
         return _run_platform(parsed)
-    if command == "run":
+    if command in ("run", "cycle"):
         return _run_cycle(parsed)
     if command == "model":
         return _run_model(parsed)
@@ -186,7 +195,14 @@ def run_command(argv: Sequence[str], *, args: Optional[argparse.Namespace] = Non
         argv_flags = ["--approve", parsed.action_name]
         if parsed.step is not None:
             argv_flags += ["--step", str(parsed.step)]
-        return cycle.main(argv_flags + ["--approver", parsed.approver])
+        argv_flags += ["--approver", parsed.approver]
+        if getattr(parsed, "target", ""):
+            argv_flags += ["--target", parsed.target]
+        if getattr(parsed, "content_hash", ""):
+            argv_flags += ["--content-hash", parsed.content_hash]
+        if getattr(parsed, "ttl", 0):
+            argv_flags += ["--ttl", str(parsed.ttl)]
+        return cycle.main(argv_flags)
     if command in ("kill-switch", "release-kill-switch", "rearm"):
         from core import cycle
         return cycle.main(["--" + command])
@@ -265,10 +281,9 @@ def _run_platform(parsed) -> int:
     import asyncio
 
     control = _control()
-    dry_run = bool(getattr(parsed, "dry_run", False)) or (
-        not getattr(parsed, "live", False)
-        and bool((control.get("social_settings", {}) or {}).get("dry_run", True))
-    )
+    # One-shot CLI commands are dry by default; --live is the only opt-in.
+    dry_run = bool(getattr(parsed, "dry_run", False)) or \
+        not bool(getattr(parsed, "live", False))
     context: Dict[str, Any] = {
         "caption": prompt, "query": prompt, "prompt": prompt,
         "dry_run": dry_run,
@@ -302,14 +317,30 @@ def _run_cycle(parsed) -> int:
             control.setdefault("social_settings", {})["dry_run"] = True
         if parsed.prompt:
             control["_cli_prompt"] = parsed.prompt
-        temp = Path(tempfile.gettempdir()) / "browserclaw_cli_control.json"
-        temp.write_text(json.dumps(control, indent=2), encoding="utf-8")
-        control_path = temp
+    temp_path: Optional[Path] = None
+    if parsed.dry_run or parsed.prompt:
+        # Private, unique file: no symlink clobber and no cross-run collisions.
+        handle = tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", suffix=".json", delete=False)
+        try:
+            json.dump(control, handle, indent=2)
+            handle.flush()
+        finally:
+            handle.close()
+        temp_path = Path(handle.name)
+        control_path = temp_path
     flags = ["--control", str(control_path)]
     if parsed.loop:
         # The control file is authoritative; --loop only documents intent here.
         print("--loop: set runtime.loop=true in browserclaw_control.json.")
-    return cycle.main(flags)
+    try:
+        return cycle.main(flags)
+    finally:
+        if temp_path is not None:
+            try:
+                temp_path.unlink()
+            except OSError:
+                pass
 
 
 def _run_model(parsed) -> int:
@@ -334,8 +365,16 @@ def _run_model(parsed) -> int:
         if not parsed.kind or not parsed.provider:
             print("Usage: browserclaw /model set text|image <provider> [--model NAME]")
             return 2
-        manager.set_provider(parsed.kind, parsed.provider, model=parsed.model,
-                             api_key_env=parsed.api_key_env, base_url=parsed.base_url)
+        if parsed.kind not in ("text", "image"):
+            print("Kind must be 'text' or 'image'.")
+            return 2
+        try:
+            manager.set_provider(parsed.kind, parsed.provider, model=parsed.model,
+                                 api_key_env=parsed.api_key_env,
+                                 base_url=parsed.base_url)
+        except ValueError as exc:
+            print(f"Invalid model configuration: {exc}")
+            return 2
         print(f"Updated {parsed.kind} chain with {parsed.provider}.")
         return 0
     print(f"Unknown model action: {action}")
@@ -388,7 +427,7 @@ def _run_skill(parsed) -> int:
 
         context = {
             "caption": prompt, "query": prompt, "prompt": prompt,
-            "dry_run": bool(parsed.dry_run),
+            "dry_run": bool(parsed.dry_run) or not bool(getattr(parsed, "live", False)),
         }
         try:
             result = asyncio.run(execute(playbook, context, ensure_session=False))
@@ -412,7 +451,8 @@ def _show_status() -> int:
     print(f"  Desktop display: {env['has_display']}")
     print(f"  Session mode:    {state['session_mode']}")
     print(f"  Login policy:    {state['login_policy']}")
-    print(f"  CDP endpoint:    {cdp['url']} (reachable={cdp['reachable']})")
+    from core.browser import redact_url
+    print(f"  CDP endpoint:    {redact_url(cdp['url'])} (reachable={cdp['reachable']})")
     if cdp["browser"]:
         print(f"  Browser:         {cdp['browser']} | tabs={cdp['tabs']}")
     if state["guidance"]:
@@ -430,7 +470,13 @@ def _run_panel() -> int:
     from web.server import serve
 
     info = environment.detect()
-    port = int(os.environ.get("BROWSERCLAW_PANEL_PORT", "8770"))
+    try:
+        port = int(os.environ.get("BROWSERCLAW_PANEL_PORT", "8770"))
+        if not 1 <= port <= 65535:
+            raise ValueError("port out of range")
+    except (TypeError, ValueError):
+        print("BROWSERCLAW_PANEL_PORT must be an integer between 1 and 65535.")
+        return 2
     url = f"http://127.0.0.1:{port}/"
     print(f"BrowserClaw dashboard -> {url}")
     if info.can_launch_desktop_browser:

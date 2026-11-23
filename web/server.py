@@ -20,9 +20,10 @@ import json
 import logging
 import mimetypes
 import threading
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
 from web import config_store
@@ -48,19 +49,52 @@ class PanelHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
         logger.info("%s - %s", self.address_string(), fmt % args)
 
+    def _expected_port(self) -> Optional[int]:
+        return getattr(self.server, "bound_port", None)
+
+    def _split_authority(self, value: str) -> Tuple[str, Optional[int]]:
+        value = (value or "").strip()
+        if value.startswith("["):
+            host, _, rest = value[1:].partition("]")
+            port_text = rest[1:] if rest.startswith(":") else ""
+        else:
+            host, sep, port_text = value.partition(":")
+            if not sep:
+                port_text = ""
+        host = host.lower().rstrip(".")
+        if not port_text:
+            return host, None
+        try:
+            return host, int(port_text)
+        except ValueError:
+            return host, -1
+
     def _host_ok(self) -> bool:
         host = (self.headers.get("Host") or "").strip()
         if not host:
             return True  # HTTP/1.0 client
-        name = host.rsplit(":", 1)[0] if ":" in host else host
-        return name in ALLOWED_HOSTS
+        name, port = self._split_authority(host)
+        expected = self._expected_port()
+        return name in ALLOWED_HOSTS and (port is None or port == expected)
 
     def _origin_ok(self) -> bool:
-        origin = self.headers.get("Origin")
+        origin = (self.headers.get("Origin") or "").strip()
         if not origin:
-            return True
-        name = urlparse(origin).hostname or ""
-        return name in ALLOWED_HOSTS
+            return True  # Non-browser clients do not send Origin.
+        try:
+            parts = urllib.parse.urlsplit(origin)
+        except ValueError:
+            return False
+        name, port = self._split_authority(parts.netloc)
+        expected = self._expected_port()
+        if port is None:
+            port = 80 if parts.scheme == "http" else 443
+        return (parts.scheme == "http" and name in ALLOWED_HOSTS
+                and port == expected)
+
+    def _content_type_ok(self) -> bool:
+        ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0]
+        return ctype.strip().lower() == "application/json"
 
     def _guard(self) -> bool:
         if self._host_ok() and self._origin_ok():
@@ -76,6 +110,7 @@ class PanelHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Vary", "Origin")
         self.end_headers()
         self.wfile.write(body)
 
@@ -178,6 +213,10 @@ class PanelHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802 - stdlib naming
         if not self._guard():
             return
+        if not self._content_type_ok():
+            self._send_json(415, {"ok": False,
+                                  "error": "Content-Type must be application/json"})
+            return
         route = urlparse(self.path).path
 
         try:
@@ -223,6 +262,7 @@ class PanelHandler(BaseHTTPRequestHandler):
 def serve(host: str = "127.0.0.1", port: int = 8770) -> None:
     """Start the panel and block until interrupted."""
     httpd = ThreadingHTTPServer((host, port), PanelHandler)
+    httpd.bound_port = httpd.server_address[1]
     httpd.daemon_threads = True
     shown = "localhost" if host in ("127.0.0.1", "") else host
     print(f"BrowserClaw Control Panel -> http://{shown}:{port}/")

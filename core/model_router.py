@@ -11,10 +11,14 @@ No new third-party dependency is required: HTTP calls use stdlib urllib.
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import logging
 import os
+import re
+import socket
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -80,23 +84,114 @@ def _deep_merge(base: Dict[str, Any], overlay: Dict[str, Any]) -> Dict[str, Any]
     return result
 
 
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+_SECRET_HEADERS = frozenset({
+    "authorization", "proxy-authorization", "x-goog-api-key", "api-key",
+    "cookie", "set-cookie",
+})
+
+
+def safe_detail(exc: BaseException) -> str:
+    """Strip credentials from an error before it reaches a log or status."""
+    text = str(exc)
+    text = re.sub(r"(?i)(bearer\s+)\S+", r"\1<redacted>", text)
+    text = re.sub(r"(?i)((?:api[_-]?key|token|key)=)[^&\s]+", r"\1<redacted>", text)
+    text = re.sub(r"(?i)(https?://)[^/@\s]+@", r"\1<redacted>@", text)
+    return text[:160]
+
+
+def _checked_url(raw: str, *, ollama: bool = False) -> str:
+    """Validate an outbound model URL before any request or redirect.
+
+    Only HTTPS to globally routable hosts may receive an API key. Ollama is the
+    single exception: a local loopback HTTP endpoint is permitted because it
+    carries no credential and sends only the prompt.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        raise ValueError("empty model endpoint")
+    parts = urllib.parse.urlsplit(text)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError(f"unsupported model endpoint scheme {parts.scheme!r}")
+    if parts.username or parts.password or parts.query or parts.fragment:
+        raise ValueError("model endpoint must not carry credentials or a query")
+    host = parts.hostname.lower().strip("[]")
+    if ollama:
+        if host not in _LOOPBACK_HOSTS:
+            raise ValueError("Ollama endpoint must be on loopback")
+        try:
+            port = parts.port or (443 if parts.scheme == "https" else 80)
+        except ValueError as exc:
+            raise ValueError("invalid model endpoint port") from exc
+    else:
+        if parts.scheme != "https":
+            raise ValueError("only https:// model endpoints are allowed")
+        try:
+            port = parts.port or 443
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except (socket.gaierror, ValueError) as exc:
+            raise ValueError(f"cannot resolve model endpoint: {safe_detail(exc)}") from exc
+        for info in infos:
+            address = info[4][0]
+            try:
+                ip = ipaddress.ip_address(address)
+            except ValueError:
+                raise ValueError("model endpoint resolved to an invalid address")
+            if not ip.is_global:
+                raise ValueError("model endpoint resolves to a private address")
+    netloc = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    return urllib.parse.urlunsplit(
+        (parts.scheme, netloc, parts.path or "/", "", ""))
+
+
+class _NoLeakRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse unsafe redirects and strip credentials on cross-origin hops."""
+
+    def __init__(self, *, ollama: bool = False):
+        self.ollama = ollama
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urljoin(req.full_url, newurl)
+        _checked_url(target, ollama=self.ollama)  # raises on hostile redirect
+        outgoing = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if outgoing is None:
+            return None
+        source = urllib.parse.urlsplit(req.full_url)
+        dest = urllib.parse.urlsplit(target)
+        source_origin = (source.scheme, source.hostname, source.port)
+        dest_origin = (dest.scheme, dest.hostname, dest.port)
+        if source_origin != dest_origin:
+            for name in list(outgoing.headers):
+                if name.lower() in _SECRET_HEADERS:
+                    outgoing.remove_header(name)
+            logger.warning("Stripped credentials on model redirect to %s",
+                           urllib.parse.urlsplit(target).hostname)
+        return outgoing
+
+
+def _opener(*, ollama: bool = False) -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_NoLeakRedirect(ollama=ollama))
+
+
 def _post_json(url: str, payload: Dict[str, Any], headers: Optional[Dict[str, str]] = None,
-               timeout: float = 45.0) -> Dict[str, Any]:
+               timeout: float = 45.0, *, ollama: bool = False) -> Dict[str, Any]:
+    endpoint = _checked_url(url, ollama=ollama)
     body = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=body, method="POST")
+    req = urllib.request.Request(endpoint, data=body, method="POST")
     req.add_header("Content-Type", "application/json")
     for key, value in (headers or {}).items():
         req.add_header(key, value)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _opener(ollama=ollama).open(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8", "replace"))
 
 
 def _get_json(url: str, headers: Optional[Dict[str, str]] = None,
-              timeout: float = 8.0) -> Dict[str, Any]:
-    req = urllib.request.Request(url, method="GET")
+              timeout: float = 8.0, *, ollama: bool = False) -> Dict[str, Any]:
+    endpoint = _checked_url(url, ollama=ollama)
+    req = urllib.request.Request(endpoint, method="GET")
     for key, value in (headers or {}).items():
         req.add_header(key, value)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _opener(ollama=ollama).open(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8", "replace"))
 
 
@@ -146,6 +241,7 @@ class ModelRouter:
         if api_key_env:
             target["api_key_env"] = api_key_env
         if base_url:
+            _checked_url(base_url, ollama="ollama" in provider)
             target["base_url"] = base_url
         providers[provider] = target
         self.save()
@@ -182,7 +278,7 @@ class ModelRouter:
         try:
             if provider_name in ("ollama", "ollama_vision"):
                 base = str(cfg.get("base_url", "http://127.0.0.1:11434")).rstrip("/")
-                tags = _get_json(f"{base}/api/tags", timeout=4.0)
+                tags = _get_json(f"{base}/api/tags", timeout=4.0, ollama=True)
                 names = [str(m.get("name", "")) for m in tags.get("models", [])]
                 model = str(cfg.get("model", ""))
                 out["available"] = any(model in n or n.startswith(model.split(":")[0])
@@ -202,7 +298,7 @@ class ModelRouter:
             else:
                 out["detail"] = "unknown provider"
         except Exception as exc:
-            out["detail"] = str(exc)[:160]
+            out["detail"] = safe_detail(exc)
         return out
 
     def status(self) -> Dict[str, Any]:
@@ -235,7 +331,8 @@ class ModelRouter:
         }
         if system:
             payload["system"] = system
-        data = _post_json(f"{base}/api/generate", payload, timeout=60.0)
+        data = _post_json(f"{base}/api/generate", payload, timeout=60.0,
+                          ollama=True)
         return str(data.get("response", "") or "").strip()
 
     def _call_gemini_text(self, cfg: Dict[str, Any], prompt: str,
@@ -304,8 +401,8 @@ class ModelRouter:
                     return text
                 errors.append(f"{name}: empty response")
             except Exception as exc:
-                errors.append(f"{name}: {exc}")
-                logger.warning("Text provider %s failed: %s", name, exc)
+                errors.append(f"{name}: {safe_detail(exc)}")
+                logger.warning("Text provider %s failed: %s", name, safe_detail(exc))
         raise ModelNotConfigured(
             "No text model could complete the request. " + "; ".join(errors[-4:]),
             self.guidance("text"),
@@ -365,8 +462,8 @@ class ModelRouter:
                     return result
                 errors.append(f"{name}: no image data")
             except Exception as exc:
-                errors.append(f"{name}: {exc}")
-                logger.warning("Image provider %s failed: %s", name, exc)
+                errors.append(f"{name}: {safe_detail(exc)}")
+                logger.warning("Image provider %s failed: %s", name, safe_detail(exc))
         logger.warning("No image model produced artwork: %s", "; ".join(errors[-3:]))
         return None
 

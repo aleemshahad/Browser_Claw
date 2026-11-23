@@ -78,18 +78,81 @@ def configured_port() -> int:
     return CDP_PORT
 
 
+def redact_url(url: str) -> str:
+    """Strip userinfo/query/token material before a URL is logged."""
+    try:
+        parts = urllib.parse.urlsplit(str(url or ""))
+        host = parts.hostname or ""
+        try:
+            port = parts.port or ""
+        except ValueError:
+            port = ""
+        netloc = f"[{host}]" if ":" in host and not host.startswith("[") else host
+        if port:
+            netloc = f"{netloc}:{port}"
+        return f"{parts.scheme}://{netloc}{parts.path}" if parts.scheme else netloc
+    except Exception:
+        return "<invalid-url>"
+
+
+def validated_http_base(raw: str, *, allow_http_loopback: bool = True) -> str:
+    """Validate a CDP/API base URL and return a normalised base string.
+
+    Blocks non-http(s) schemes and embedded credentials. Remote HTTP endpoints
+    are allowed only in this local debugger context; callers that send secrets
+    must apply their own stricter policy.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        raise ValueError("empty endpoint URL")
+    parsed = urllib.parse.urlsplit(text if "://" in text else f"http://{text}")
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"unsupported endpoint scheme: {parsed.scheme!r}")
+    if parsed.username or parsed.password:
+        raise ValueError("endpoint URL must not contain credentials")
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError as exc:
+        raise ValueError("invalid endpoint port") from exc
+    if not 1 <= port <= 65535:
+        raise ValueError("endpoint port out of range")
+    if not allow_http_loopback and parsed.scheme != "https":
+        raise ValueError("only https:// endpoints are allowed here")
+    host = parsed.hostname
+    netloc = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    path = parsed.path.rstrip("/")
+    return urllib.parse.urlunsplit((parsed.scheme, netloc, path, "", ""))
+
+
 def remote_endpoint() -> Optional[tuple[str, int]]:
-    """Read an optional remote CDP endpoint (Termux -> desktop PC)."""
+    """Read and validate an optional remote CDP endpoint (Termux -> desktop)."""
     raw = (os.environ.get("BROWSERCLAW_CDP_URL") or "").strip()
     if not raw:
         return None
-    parsed = urllib.parse.urlparse(raw if "://" in raw else f"http://{raw}")
-    host = parsed.hostname or ""
     try:
-        port = int(parsed.port or CDP_PORT)
-    except ValueError:
-        port = CDP_PORT
-    return (host, port) if host else None
+        base = validated_http_base(raw, allow_http_loopback=True)
+    except ValueError as exc:
+        logger.error("Ignoring invalid %s: %s", "BROWSERCLAW_CDP_URL", exc)
+        return None
+    parts = urllib.parse.urlsplit(base)
+    return (parts.hostname or "", int(parts.port or CDP_PORT))
+
+
+def ws_url_allowed(ws_url: str) -> bool:
+    """Only accept debugger sockets belonging to the resolved CDP endpoint."""
+    try:
+        parts = urllib.parse.urlsplit(str(ws_url or ""))
+        base = urllib.parse.urlsplit(cdp_base_url())
+    except Exception:
+        return False
+    if parts.scheme not in ("ws", "wss") or not parts.hostname:
+        return False
+    if (parts.hostname, parts.port) != (base.hostname, base.port):
+        return False
+    # Non-loopback debugger traffic must be authenticated/encrypted in transit.
+    if parts.hostname not in ("127.0.0.1", "::1", "localhost") and parts.scheme != "wss":
+        return False
+    return True
 
 
 def _probe_base(candidate: str) -> Optional[str]:
@@ -108,11 +171,14 @@ def cdp_base_url(refresh: bool = False) -> str:
     global _RESOLVED_BASE
     if _RESOLVED_BASE and not refresh:
         return _RESOLVED_BASE
-    remote = remote_endpoint()
-    if remote:
-        base = f"http://{remote[0]}:{remote[1]}"
-        _RESOLVED_BASE = base
-        return base
+    raw = (os.environ.get("BROWSERCLAW_CDP_URL") or "").strip()
+    if raw:
+        try:
+            _RESOLVED_BASE = validated_http_base(raw, allow_http_loopback=True)
+        except ValueError as exc:
+            logger.error("Invalid remote CDP URL: %s", exc)
+            _RESOLVED_BASE = f"http://127.0.0.1:{CDP_PORT}"
+        return _RESOLVED_BASE
     configured_port()
     for candidate in _HOST_CANDIDATES:
         base = _probe_base(candidate)
@@ -129,7 +195,7 @@ def cdp_base_url(refresh: bool = False) -> str:
 
 def _discover_targets() -> List[Dict[str, Any]]:
     """Query the debugger's /json endpoint for available targets/tabs."""
-    url = f"{cdp_base_url(refresh=True)}/json"
+    url = f"{cdp_base_url()}/json"
     try:
         req = urllib.request.Request(url)
         with urllib.request.urlopen(req, timeout=5) as resp:
@@ -156,7 +222,7 @@ def open_tab(url: str) -> Optional[Dict[str, Any]]:
         req = urllib.request.Request(endpoint, method="PUT")
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        logger.info("Opened tab: %s", data.get("url", url))
+        logger.info("Opened tab: %s", redact_url(data.get("url", url)))
         if not data.get("id"):
             return None
         return {
@@ -180,7 +246,9 @@ def list_page_targets() -> List[Dict[str, Any]]:
             "ws_url": t.get("webSocketDebuggerUrl", ""),
         }
         for t in _discover_targets()
-        if t.get("type") == "page" and t.get("webSocketDebuggerUrl")
+        if t.get("type") == "page"
+        and t.get("webSocketDebuggerUrl")
+        and ws_url_allowed(t["webSocketDebuggerUrl"])
     ]
 
 
@@ -213,20 +281,21 @@ def find_page_target(url_contains: str) -> Optional[Dict[str, Any]]:
 
 
 def _get_ws_url(target_id: Optional[str] = None) -> Optional[str]:
-    """Return WebSocket URL for the first page target (or target_id)."""
+    """Return a validated WebSocket URL for target_id, else the first page."""
     targets = _discover_targets()
     if not targets:
         return None
-    # Prefer a "page" target (a real tab)
-    for t in targets:
-        if t.get("type") == "page" and t.get("webSocketDebuggerUrl"):
-            return t["webSocketDebuggerUrl"]
+    candidates = []
     if target_id:
-        for t in targets:
-            if t.get("id") == target_id and t.get("webSocketDebuggerUrl"):
-                return t["webSocketDebuggerUrl"]
-    target = next((t for t in targets if t.get("webSocketDebuggerUrl")), None)
-    return target["webSocketDebuggerUrl"] if target else None
+        candidates.extend(t for t in targets if t.get("id") == target_id)
+    candidates.extend(t for t in targets if t.get("type") == "page")
+    candidates.extend(targets)
+    for target in candidates:
+        ws = target.get("webSocketDebuggerUrl", "")
+        if ws and ws_url_allowed(ws):
+            return ws
+    logger.error("No trusted CDP WebSocket target found for %s", target_id or "first page")
+    return None
 
 
 class CDPSession:
@@ -237,6 +306,8 @@ class CDPSession:
     """
 
     def __init__(self, ws_url: str):
+        if not ws_url_allowed(ws_url):
+            raise ValueError("refusing untrusted CDP WebSocket URL")
         self.ws_url = ws_url
         self.ws = None
         self._msg_id = 0
@@ -248,7 +319,7 @@ class CDPSession:
         try:
             self.ws = await websockets.connect(self.ws_url, max_size=2**24)
             self._reader_task = asyncio.ensure_future(self._reader())
-            logger.info("CDP WebSocket connected to %s", self.ws_url)
+            logger.info("CDP WebSocket connected to %s", redact_url(self.ws_url))
             return True
         except Exception as e:
             logger.error("CDP WebSocket connection failed: %s", e)
@@ -379,17 +450,23 @@ class CDPEngine:
         though the tab is right there.
         """
         if target is not None and target.get("ws_url"):
+            if not ws_url_allowed(target["ws_url"]):
+                logger.error("Refusing untrusted CDP target socket")
+                return False
             self.ws_url = target["ws_url"]
             self.page_url = target.get("url", "")
         elif url_contains:
-            target = find_page_target(url_contains)
+            target = await asyncio.to_thread(find_page_target, url_contains)
             if not target:
                 logger.error("No page tab matching %r on %s:%d", url_contains, self.host, self.port)
+                return False
+            if not ws_url_allowed(target["ws_url"]):
+                logger.error("Refusing untrusted CDP target socket")
                 return False
             self.ws_url = target["ws_url"]
             self.page_url = target.get("url", "")
         else:
-            self.ws_url = _get_ws_url()
+            self.ws_url = await asyncio.to_thread(_get_ws_url)
             if not self.ws_url:
                 logger.error("No CDP target found on %s:%d", self.host, self.port)
                 return False
@@ -398,7 +475,8 @@ class CDPEngine:
             return False
         await self._enable_domains()
         self._connected = True
-        logger.info("CDPEngine connected and ready (%s)", self.page_url or self.ws_url)
+        logger.info("CDPEngine connected and ready (%s)",
+                    self.page_url or redact_url(self.ws_url))
         return True
 
     async def get_page_url(self) -> str:
@@ -883,7 +961,8 @@ class CDPEngine:
                 "awaitPromise": await_promise,
             })
             result = await asyncio.wait_for(coro, timeout=timeout_sec)
-            if "exceptionDetails" in result.get("result", {}):
+            if "exceptionDetails" in result or "exceptionDetails" in result.get("result", {}):
+                logger.debug("CDP eval_js reported exceptionDetails")
                 return None
             return result.get("result", {}).get("value")
         except asyncio.TimeoutError:

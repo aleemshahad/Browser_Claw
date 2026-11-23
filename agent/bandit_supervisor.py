@@ -158,13 +158,20 @@ class BanditSupervisor:
         Kept separate from `execute_step` so the gate cannot be skipped by a
         caller that wants a step's behaviour but not its authorisation.
         """
-        from core.policy import PolicyViolation
+        from core.policy import PolicyViolation, action_fingerprint
 
-        decision = self.policy.decide(
-            step.action, step_id=step.step_id,
-            detail=getattr(self.contract, "target_platform", "") or "",
-        )
         platform = getattr(self.contract, "target_platform", "") or ""
+        fingerprint = action_fingerprint(step.payload)
+        decision = self.policy.decide(
+            step.action, step_id=step.step_id, detail=platform,
+            content_hash=fingerprint,
+        )
+        if decision.needs_approval:
+            logger.warning(
+                "Approval required: browserclaw /approve %s --step %s "
+                "--target %s --content-hash %s", step.action, step.step_id,
+                platform, fingerprint,
+            )
         self.policy.record(decision, platform=platform)
         if decision.allowed:
             self.policy.consume(decision)
@@ -522,12 +529,25 @@ class BanditSupervisor:
             return {"action": action, "success": True, "state_vector": state_vector}
 
         elif action == "HOTKEY":
-            keys = payload.get("keys", [])
-            for k in keys:
+            keys = payload.get("keys", []) or []
+            if not isinstance(keys, (list, tuple)):
+                return {"action": action, "success": False, "state_vector": state_vector}
+            allowed_keys = {"Enter", "Escape", "Tab", "Backspace", "Delete",
+                            "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"}
+            dispatched = 0
+            for item in keys:
+                key = str(item)
+                if key not in allowed_keys and not (len(key) == 1 and key.isprintable()):
+                    logger.warning("Rejected unsafe HOTKEY value: %r", key[:32])
+                    return {"action": action, "success": False,
+                            "state_vector": state_vector}
                 await self.cdp.eval_js(
-                    f"document.dispatchEvent(new KeyboardEvent('keydown', {{key: '{k}'}}))"
+                    "document.dispatchEvent(new KeyboardEvent('keydown', "
+                    "{key: " + json.dumps(key) + "}))"
                 )
-            return {"action": action, "success": True, "state_vector": state_vector}
+                dispatched += 1
+            return {"action": action, "success": bool(dispatched) or not keys,
+                    "state_vector": state_vector}
 
         return {"action": action, "success": False, "state_vector": state_vector}
 

@@ -50,7 +50,7 @@ browserclaw /skill list | run <id> --prompt "..." | add --from <file>
 browserclaw /panel                       # dashboard at 127.0.0.1:8770
 browserclaw /run                         # configured cycle
 browserclaw /check                       # config validation, no browser
-browserclaw /approve POST --step <id> --approver <name>
+browserclaw /approve POST --step <id> --target <platform> --content-hash <hash> --approver <name>
 browserclaw /kill-switch | /release-kill-switch | /rearm
 python browserclaw.py ...                # without install
 python -m cli ...                        # alternative entry point

@@ -34,8 +34,11 @@ from core.circuit_breaker import CircuitBreaker, CircuitOpen
 from core.job_state import JobStore, default_state_path as job_state_path
 from core.mission_state import MissionState
 from core.policy import (
+    DEFAULT_APPROVALS_PATH,
+    DEFAULT_KILL_SWITCH_PATH,
     KillSwitch,
     PolicyViolation,
+    REASON_DRY_RUN,
     policy_from_control,
     summarise,
 )
@@ -68,10 +71,10 @@ ACTIVITY_FILE = BASE / "data" / "activity_history.json"
 # repo cleans that directory, so a stop signal stored there could be swept away by
 # housekeeping at exactly the moment it is needed. Deleting this one file is the
 # only thing that re-enables consequential actions.
-KILL_SWITCH_FILE = BASE / "KILL_SWITCH"
+KILL_SWITCH_FILE = DEFAULT_KILL_SWITCH_PATH
 # A human's approval for one specific step, recorded out of band so it survives a
 # config rewrite, a checkpoint restore, or a git checkout.
-APPROVALS_FILE = BASE / "results" / "approvals.json"
+APPROVALS_FILE = DEFAULT_APPROVALS_PATH
 STRATEGY_FILE = BASE / "config" / "strategy.json"
 FLOW_FILE = BASE / "config" / "flows.json"
 BANNER_FILE = BASE / "data" / "current_cycle_banner.png"
@@ -196,16 +199,16 @@ async def open_fresh_social_tab(platform: str, dead_target: Optional[Dict[str, A
     time out forever. Replacing the target is the only way back.
     """
     if dead_target and dead_target.get("id"):
-        close_tab(dead_target["id"])
+        await asyncio.to_thread(close_tab, dead_target["id"])
     url = flow_for(platform).get("url", "")
     logger.info("STAGE 1: opening a fresh social tab on %s", url)
-    opened = open_tab(url)
+    opened = await asyncio.to_thread(open_tab, url)
     if not opened:
         return None
     hint = flow_url_hint(platform)
     for _ in range(12):
         await asyncio.sleep(2.0)
-        target = find_page_target(hint)
+        target = await asyncio.to_thread(find_page_target, hint)
         if target and await tab_is_alive(target):
             return target
     # The tab exists but its URL never matched the hint within the window.
@@ -222,8 +225,8 @@ async def enforce_two_tabs(platforms: List[str]) -> Dict[str, Any]:
     third tab: platform switching happens with Page.navigate inside Tab 2. Any
     surplus tab is closed here rather than accumulating over cycles.
     """
-    pages = list_page_targets()
-    gemini = find_page_target(GEMINI_URL_HINT)
+    pages = await asyncio.to_thread(list_page_targets)
+    gemini = await asyncio.to_thread(find_page_target, GEMINI_URL_HINT)
     # Ids of tabs this function opened or confirmed, so the 2-tab cleaner
     # never closes a tab we just opened while its URL has not settled yet
     # (a Google sign-in redirect, a slow load, or a discovery timeout).
@@ -231,7 +234,7 @@ async def enforce_two_tabs(platforms: List[str]) -> Dict[str, Any]:
     social_hint = flow_url_hint(platforms[0]) if platforms else None
     social = None
     for name in platforms:
-        social = find_page_target(flow_url_hint(name))
+        social = await asyncio.to_thread(find_page_target, flow_url_hint(name))
         if social:
             keep_ids.add(social.get("id"))
             social_hint = flow_url_hint(name)
@@ -239,12 +242,12 @@ async def enforce_two_tabs(platforms: List[str]) -> Dict[str, Any]:
 
     if not gemini:
         logger.info("STAGE 1: opening the Gemini tab")
-        opened = open_tab("https://gemini.google.com/app")
+        opened = await asyncio.to_thread(open_tab, "https://gemini.google.com/app")
         if opened and opened.get("id"):
             keep_ids.add(opened["id"])
         for _ in range(8):
             await asyncio.sleep(2.0)
-            gemini = find_page_target(GEMINI_URL_HINT)
+            gemini = await asyncio.to_thread(find_page_target, GEMINI_URL_HINT)
             if gemini:
                 break
         if not gemini and opened:
@@ -256,13 +259,15 @@ async def enforce_two_tabs(platforms: List[str]) -> Dict[str, Any]:
 
     if not social and platforms:
         logger.info("STAGE 1: opening the reusable social tab")
-        opened = open_tab(flow_for(platforms[0]).get("url", ""))
+        opened = await asyncio.to_thread(
+            open_tab, flow_for(platforms[0]).get("url", ""))
         if opened and opened.get("id"):
             keep_ids.add(opened["id"])
         for _ in range(8):
             await asyncio.sleep(2.0)
             for name in platforms:
-                social = find_page_target(flow_url_hint(name))
+                social = await asyncio.to_thread(
+                    find_page_target, flow_url_hint(name))
                 if social:
                     break
             if social:
@@ -282,7 +287,7 @@ async def enforce_two_tabs(platforms: List[str]) -> Dict[str, Any]:
     for t in (gemini, social):
         if t and t.get("id"):
             keep_ids.add(t["id"])
-    pages = list_page_targets()
+    pages = await asyncio.to_thread(list_page_targets)
     if len(pages) > MAX_TABS:
         surplus = [t for t in pages if t.get("id") not in keep_ids]
         logger.warning(
@@ -290,8 +295,8 @@ async def enforce_two_tabs(platforms: List[str]) -> Dict[str, Any]:
             len(pages), len(surplus),
         )
         for t in surplus:
-            close_tab(t.get("id", ""))
-        pages = list_page_targets()
+            await asyncio.to_thread(close_tab, t.get("id", ""))
+        pages = await asyncio.to_thread(list_page_targets)
 
     logger.info(
         "STAGE 1 tabs: open=%d gemini=%s social=%s",
@@ -1112,7 +1117,8 @@ async def run_cycle(control: Dict[str, Any]) -> int:
             "No further action will be taken. To publish deliberately, set "
             "policy.allow_live_actions and policy.allow_publish to true in "
             "%s, then approve the step with:\n"
-            "    python main.py --approve POST --step <id> --approver <name>",
+            "    python main.py --approve POST --step <id> --target <platform> "
+            "--content-hash <hash> --approver <name>",
             CONTROL_FILE,
         )
         _close_cycle_job(store, job, 2, f"policy halt: {exc}")
@@ -1492,7 +1498,7 @@ def run_config_check(control_path: str) -> int:
     logger.info("WORKFLOW REGISTRY: loaded, roles=%s", registry.known_roles())
 
     # 3. Resolve the workflow role
-    requested_role = role_for_control(json.loads(Path(BASE / "browserclaw_control.json").read_text(encoding="utf-8-sig")))
+    requested_role = role_for_control(control)
     resolution = WorkflowRegistry().resolve(requested_role)
     if not resolution.may_act:
         logger.error(
@@ -1505,10 +1511,9 @@ def run_config_check(control_path: str) -> int:
     logger.info("ROLE RESOLUTION: %r -> %s (%s)", requested_role, resolution.role_key, resolution.status)
 
     # 4. Build the policy and check it
-    control_full = json.loads(Path(BASE / "browserclaw_control.json").read_text(encoding="utf-8-sig"))
     try:
         policy = policy_from_control(
-            control_full,
+            control,
             kill_switch_path=KILL_SWITCH_FILE,
             approvals_path=APPROVALS_FILE,
         )
@@ -1525,13 +1530,15 @@ def run_config_check(control_path: str) -> int:
     # 4. Dry-run the policy decision for the most consequential action
     from core.policy import CONSEQUENTIAL
     test_action = "POST"
-    decision = policy.decide(test_action, step_id=0)
+    decision = policy.decide(test_action, step_id=0, target="check")
     logger.info(
         "POLICY CHECK: action=%s risk=%s decision=%s reason=%s",
         test_action, "CONSEQUENTIAL", decision.decision, decision.reason
     )
-    if decision.denied:
+    failures = 0
+    if decision.denied and decision.reason != REASON_DRY_RUN:
         logger.error("POLICY: %s denied -> %s", test_action, decision.reason)
+        failures += 1
 
     # 6. Check that the kill switch is not engaged
     from core.policy import KillSwitch
@@ -1551,7 +1558,7 @@ def run_config_check(control_path: str) -> int:
             logger.info("CONFIG PARSE: %s ok", name)
         except Exception as exc:
             logger.error("CONFIG PARSE: %s failed: %s", name, exc)
-            return 1
+            failures += 1
 
     # 8. Check config/workflows.json has no dead handoffs
     from core.workflow_registry import WorkflowRegistry as WR
@@ -1559,8 +1566,11 @@ def run_config_check(control_path: str) -> int:
     for key, wf in reg.workflows.items():
         if wf.handoff_to and wf.handoff_to not in reg.workflows:
             logger.error("HANDOFF: %s -> %s (target not registered)", key, wf.handoff_to)
-            return 1
+            failures += 1
 
+    if failures:
+        logger.error("=== CONFIG CHECK: FAILED (%d issue(s)) ===", failures)
+        return 1
     logger.info("=== CONFIG CHECK: ALL PASSED ===")
     return 0
 
@@ -1581,7 +1591,7 @@ def main(argv=None) -> int:
         "--approve", metavar="ACTION", default=None,
         help=(
             "Approve one consequential step (e.g. POST). Combine with "
-            "--step and --approver. Grants nothing beyond that single step."
+            "--step, --target and --approver. Single-use and content-bound."
         ),
     )
     ap.add_argument(
@@ -1591,6 +1601,18 @@ def main(argv=None) -> int:
     ap.add_argument(
         "--step", type=int, default=None,
         help="Contract step id that --approve/--revoke applies to",
+    )
+    ap.add_argument(
+        "--target", default="",
+        help="Target platform the approval is bound to (e.g. facebook)",
+    )
+    ap.add_argument(
+        "--content-hash", default="",
+        help="Fingerprint printed with the NEEDS_APPROVAL warning",
+    )
+    ap.add_argument(
+        "--ttl", type=float, default=0.0,
+        help="Optional approval lifetime in seconds",
     )
     ap.add_argument(
         "--approver", default="operator",
@@ -1640,9 +1662,10 @@ def main(argv=None) -> int:
     if args.release_kill_switch:
         return release_kill_switch()
     if args.approve:
-        return approve_action(args.approve, args.step, args.approver, args.note)
+        return approve_action(args.approve, args.step, args.approver, args.note,
+                              args.target, args.content_hash, args.ttl)
     if args.revoke:
-        return release_action(args.revoke, args.step)
+        return release_action(args.revoke, args.step, args.target)
 
     # Handled before the config is even read: re-arming is about the breaker's
     # persisted state, and it must work even when the config file is the thing
@@ -1919,7 +1942,8 @@ def rearm_circuit_breaker() -> int:
 
 
 def approve_action(action: str, step_id: Optional[int], approver: str,
-                   note: str = "") -> int:
+                   note: str = "", target: str = "",
+                   content_hash: str = "", ttl: float = 0.0) -> int:
     """Operator action: authorise exactly one consequential step.
 
     Separate from `--rearm` on purpose. Re-arming says "the thing that broke is
@@ -1929,7 +1953,8 @@ def approve_action(action: str, step_id: Optional[int], approver: str,
     """
     policy = policy_from_control(
         {}, kill_switch_path=KILL_SWITCH_FILE, approvals_path=APPROVALS_FILE)
-    key = policy.approve(action, step_id=step_id, approver=approver, note=note)
+    key = policy.approve(action, step_id=step_id, approver=approver, note=note,
+                         target=target, content_hash=content_hash, ttl_sec=ttl)
     logger.warning(
         "Approved %s by %s. This authorises that one step only; it does not "
         "approve the next one, and it is recorded in %s.",
@@ -1938,11 +1963,11 @@ def approve_action(action: str, step_id: Optional[int], approver: str,
     return 0
 
 
-def release_action(action: str, step_id: Optional[int]) -> int:
+def release_action(action: str, step_id: Optional[int], target: str = "") -> int:
     """Operator action: withdraw a recorded approval."""
     policy = policy_from_control(
         {}, kill_switch_path=KILL_SWITCH_FILE, approvals_path=APPROVALS_FILE)
-    if policy.revoke(action, step_id):
+    if policy.revoke(action, step_id, target=target):
         return 0
     logger.error("No approval recorded for %s (step %s); nothing to revoke.",
                  action, step_id)

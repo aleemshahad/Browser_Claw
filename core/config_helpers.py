@@ -57,8 +57,8 @@ def resolve_discord_webhook(
 
 
 def resolve_chrome_profile(cfg: Optional[dict] = None) -> str:
-    """Resolve Chrome profile path from config or fallback default."""
-    default = r"E:\Social_media_Automation\chrome_profile"
+    """Resolve Chrome profile path from config or a cross-platform default."""
+    default = str(Path.home() / ".config" / "browserclaw" / "chrome_profile")
     if cfg:
         val = (cfg.get("browser") or {}).get("chrome_profile_path", "")
         if val:

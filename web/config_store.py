@@ -19,15 +19,18 @@ Design rules, in priority order:
 """
 
 import json
+import logging
 import os
 import re
 import shutil
 import tempfile
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List
 
 BASE = Path(__file__).resolve().parent.parent
+logger = logging.getLogger("BrowserClaw.web.config")
 
 BROWSERCLAW_CONTROL = BASE / "browserclaw_control.json"
 PERSONA_FILE = BASE / "config" / "persona.json"
@@ -319,15 +322,26 @@ def file_path(filename: str) -> Path:
     }[filename]
 
 
-def _read(path: Path) -> Dict[str, Any]:
-    """Read a JSON object, tolerating a BOM (some files are written by Notepad)."""
+def _read(path: Path, *, strict: bool = False) -> Dict[str, Any]:
+    """Read a JSON object, tolerating a BOM (some files are written by Notepad).
+
+    Display paths stay lenient; write paths pass strict=True so a corrupt file
+    is never silently replaced with a partial object that loses other keys.
+    """
     if not path.is_file():
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except Exception:
+    except Exception as exc:
+        if strict:
+            raise ConfigError(f"cannot parse {path.name}: {exc}") from exc
+        logger.warning("Could not read %s: %s", path.name, exc)
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        if strict:
+            raise ConfigError(f"{path.name} must contain a JSON object")
+        return {}
+    return data
 
 
 def _atomic_write(path: Path, data: Dict[str, Any]) -> None:
@@ -337,11 +351,15 @@ def _atomic_write(path: Path, data: Dict[str, Any]) -> None:
     main.py with truncated JSON.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_file():
+    backup = path.with_name(path.name + ".bak")
+    if path.is_file() and not backup.is_symlink():
         try:
-            shutil.copy2(path, path.with_suffix(path.suffix + ".bak"))
-        except Exception:
-            pass
+            fd, tmp_backup = tempfile.mkstemp(dir=str(path.parent), suffix=".bak")
+            with os.fdopen(fd, "wb") as src, path.open("rb") as original:
+                shutil.copyfileobj(original, src)
+            os.replace(tmp_backup, backup)
+        except Exception as exc:
+            logger.warning("Could not refresh backup %s: %s", backup, exc)
     # newline="\n" + no BOM: three of the five readers in this repo use plain
     # utf-8 and would throw on a BOM.
     text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
@@ -585,7 +603,7 @@ def save_fields(values: Dict[str, Any]) -> Dict[str, Any]:
 
     for fid, value in coerced.items():
         field = FIELDS_BY_ID[fid]
-        touched.setdefault(field["file"], _read(file_path(field["file"])))
+        touched.setdefault(field["file"], _read(file_path(field["file"]), strict=True))
         _set_path(touched[field["file"]], field["path"], value)
 
     for filename, data in touched.items():
@@ -628,7 +646,7 @@ def save_role(role_key: str, patch: Dict[str, Any]) -> Dict[str, Any]:
             f"Supported: {', '.join(allowed)}"
         )
 
-    config = _read(DEFAULT_CONFIG)
+    config = _read(DEFAULT_CONFIG, strict=True)
     roles = config.setdefault("roles", {})
     role = roles.setdefault(role_key, {})
     for key, value in patch.items():
@@ -656,7 +674,7 @@ def set_role_skills(role_key: str, skill_ids: List[str]) -> Dict[str, Any]:
     if bad:
         raise ConfigError(f"unknown skill id(s): {', '.join(sorted(bad))}")
 
-    config = _read(DEFAULT_CONFIG)
+    config = _read(DEFAULT_CONFIG, strict=True)
     role = (config.setdefault("roles", {})).setdefault(role_key, {})
     role["available_skills"] = sorted(set(skill_ids))
     _atomic_write(DEFAULT_CONFIG, config)
@@ -700,8 +718,16 @@ def _probe_cdp() -> Dict[str, Any]:
         pages = []
         return {"ok": True, "port": port, "browser": browser, "targets": None,
                 "error": f"could not list targets: {exc}"}
+    def safe_url(raw: str) -> str:
+        try:
+            parts = urllib.parse.urlsplit(str(raw or ""))
+            host = parts.hostname or ""
+            return (parts.scheme + "://" + host + parts.path)[:80] if host else ""
+        except Exception:
+            return ""
+
     return {"ok": True, "port": port, "browser": browser, "targets": len(pages),
-            "urls": [t.get("url", "")[:80] for t in pages[:6]]}
+            "urls": [safe_url(t.get("url", "")) for t in pages[:6]]}
 
 
 def _probe_tasks() -> Dict[str, Any]:

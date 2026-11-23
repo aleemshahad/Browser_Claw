@@ -252,7 +252,12 @@ class CachedRunner:
         if not publish:
             return {"ok": True}
 
-        decision = policy.decide("POST", step_id=1) if policy else None
+        decision = None
+        if policy is not None and not policy.dry_run:
+            from core.policy import action_fingerprint
+            decision = policy.decide(
+                "POST", step_id=1, target=platform,
+                content_hash=action_fingerprint({"text": text, "media": media}))
         if decision is None or decision.decision != "ALLOW":
             reason = decision.reason if decision else "no policy supplied"
             self._step("publish", False, f"policy: {reason}")
@@ -327,8 +332,21 @@ async def run(platform: str, text: str = "", media: str = "",
             policy = None
             if publish:
                 from core.control_loader import load_browserclaw_control
-                from core.policy import policy_from_control
-                policy = policy_from_control(load_browserclaw_control())
+                from core.policy import (
+                    DEFAULT_APPROVALS_PATH, DEFAULT_KILL_SWITCH_PATH,
+                    policy_from_control,
+                )
+                try:
+                    control = load_browserclaw_control()
+                except ValueError as exc:
+                    self._step("publish", False, f"control file: {exc}")
+                    return {"ok": False, "reason": "policy_denied:control_unreadable"}
+                if bool((control.get("social_settings", {}) or {}).get("dry_run", True)):
+                    self._step("publish", False, "control file dry_run=true")
+                    return {"ok": False, "reason": "policy_denied:dry_run"}
+                policy = policy_from_control(
+                    control, kill_switch_path=DEFAULT_KILL_SWITCH_PATH,
+                    approvals_path=DEFAULT_APPROVALS_PATH)
             flow_ok = await runner.run_flow(
                 anchors, text=text, media=media, publish=publish,
                 policy=policy)

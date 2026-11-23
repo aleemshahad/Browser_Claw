@@ -177,7 +177,7 @@ Localhost-only, stdlib HTTP server. It reads and writes the same config files th
 | `config/persona.json`, `config/strategy.json` | Content persona and drafting strategy |
 | `config/platform_status.json`, `config/ui_anchors_cache.json` | Read-only audit results and cached anchors |
 
-Safety defaults in `browserclaw_control.json`: `dry_run: false`, `policy.allow_live_actions: false`, `policy.allow_publish: false`, per-step approval required. Use `/approve POST --step <id> --approver <name>`, `/kill-switch`, `/release-kill-switch`, and `/rearm` deliberately.
+Safety defaults in `browserclaw_control.json`: `dry_run: false`, `policy.allow_live_actions: false`, `policy.allow_publish: false`, per-step approval required. Use `/approve POST --step <id> --target <platform> --content-hash <hash> --approver <name>`, `/kill-switch`, `/release-kill-switch`, and `/rearm` deliberately. Each approval is single-use and bound to one platform and content fingerprint.
 
 ## Legacy compatibility
 

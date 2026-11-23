@@ -293,6 +293,8 @@ async def attach_and_observe(*, observe_seconds: float = 0.0,
         if observe_seconds and observe_seconds > 0:
             polls = max(1, int(observe_seconds / max(_POLL_COOLDOWN_SEC,
                                                      interval_sec)))
+            if max_polls is not None:
+                polls = min(polls, max(1, int(max_polls)))
             snaps = await observer.run_loop(interval_sec=interval_sec,
                                             max_polls=polls)
             return snaps[-1] if snaps else {"status": "ERROR",

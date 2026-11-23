@@ -2,31 +2,39 @@
 
 No model call is needed to decide what the operator wants: platform and action
 keywords are matched locally, then the remaining text becomes the prompt. This
-keeps the CLI fast, offline-safe and predictable.
+keeps the CLI fast, offline-safe and predictable. Consequential social commands
+are only selected when the sentence actually names an action; an ambiguous
+platform mention is never turned into a live post.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Dict, Optional, Tuple
 
-PLATFORM_WORDS: Dict[str, tuple[str, ...]] = {
-    "facebook": ("facebook", "fb "),
-    "linkedin": ("linkedin", "linked in"),
-    "x": (" x ", "twitter", "tweet"),
-    "gmaps": ("google maps", "gmaps", "maps"),
-    "gemini": ("gemini", "google ai"),
+# Ordered patterns. Word boundaries stop "postpone" becoming "post" and stop a
+# standalone company name "X" becoming the social platform.
+PLATFORM_WORDS: Dict[str, Tuple[str, ...]] = {
+    "facebook": (r"\bfacebook\b", r"\bfb\b"),
+    "linkedin": (r"\blinkedin\b", r"\blinked\s+in\b"),
+    "x": (r"\btwitter\b", r"\btweet\b", r"\bon\s+x\b", r"\bto\s+x\b",
+          r"\bx\s*:"),
+    "gmaps": (r"\bgoogle\s+maps\b", r"\bgmaps\b", r"\bmaps\b"),
+    "gemini": (r"\bgemini\b", r"\bgoogle\s+ai\b"),
 }
 
-ACTION_WORDS: Dict[str, tuple[str, ...]] = {
-    "post": ("post", "publish", "share", "write a post"),
-    "search": ("search", "find", "look up", "lookup"),
-    "draft": ("draft", "generate", "create caption", "write caption"),
-    "status": ("status", "is browser connected", "check session"),
-    "skills": ("skills", "list skills"),
-    "models": ("model", "which model", "models"),
-    "panel": ("dashboard", "panel", "web ui"),
-    "run": ("run cycle", "start cycle", "run autopilot"),
+ACTION_WORDS: Dict[str, Tuple[str, ...]] = {
+    "post": (r"\bpost\b", r"\bpublish\b", r"\bshare\b", r"\bwrite\s+a\s+post\b"),
+    "search": (r"\bsearch\b", r"\bfind\b", r"\blook\s+up\b", r"\blookup\b"),
+    "draft": (r"\bdraft\b", r"\bgenerate\b", r"\bwrite\s+caption\b",
+              r"\bcreate\s+caption\b"),
+    "status": (r"\bstatus\b", r"\bis\s+browser\s+connected\b",
+               r"\bcheck\s+session\b"),
+    "skills": (r"\bskills\b", r"\blist\s+skills\b"),
+    "models": (r"\bmodel\b", r"\bmodels\b", r"\bwhich\s+model\b"),
+    "panel": (r"\bdashboard\b", r"\bpanel\b", r"\bweb\s+ui\b"),
+    "run": (r"\brun\s+cycle\b", r"\bstart\s+cycle\b", r"\brun\s+autopilot\b"),
 }
 
 
@@ -43,26 +51,28 @@ def _clean(text: str) -> str:
     return " " + " ".join(text.lower().split()) + " "
 
 
+def _match(hay: str, table: Dict[str, Tuple[str, ...]]) -> str:
+    for name, patterns in table.items():
+        if any(re.search(pattern, hay) for pattern in patterns):
+            return name
+    return ""
+
+
 def parse(text: str) -> Optional[ParsedIntent]:
-    """Map a free-form sentence to a CLI command."""
+    """Map a free-form sentence to a CLI command, or None when ambiguous."""
     raw = " ".join((text or "").split())
     if not raw:
         return None
     hay = _clean(raw)
 
-    platform = ""
-    for name, words in PLATFORM_WORDS.items():
-        if any(w in hay for w in words):
-            platform = name
-            break
+    if re.search(r"\bmodel(s)?\b", hay) and re.search(
+            r"\b(status|list|check)\b", hay):
+        return ParsedIntent("model", ("status",), "", 0.95, "model status")
 
-    action = ""
-    for name, words in ACTION_WORDS.items():
-        if any(w in hay for w in words):
-            action = name
-            break
+    platform = _match(hay, PLATFORM_WORDS)
+    action = _match(hay, ACTION_WORDS)
 
-    if platform in ("facebook", "linkedin", "x") and action in ("", "post", "draft"):
+    if platform in ("facebook", "linkedin", "x") and action in ("post", "draft"):
         prompt = _strip_lead(raw)
         return ParsedIntent(platform, ("--prompt", prompt), prompt, 0.9,
                             f"social post on {platform}")
@@ -71,7 +81,7 @@ def parse(text: str) -> Optional[ParsedIntent]:
                                              "google maps", "gmaps", "maps", "for"))
         return ParsedIntent("gmaps", ("--prompt", query), query, 0.9,
                             "Google Maps place search")
-    if platform == "gemini" or action == "draft":
+    if platform == "gemini" and action in ("", "draft", "post"):
         prompt = _strip_lead(raw, drop_words=("draft", "generate", "write", "gemini"))
         return ParsedIntent("gemini", ("--prompt", prompt), prompt, 0.8,
                             "Gemini draft")
@@ -85,9 +95,11 @@ def parse(text: str) -> Optional[ParsedIntent]:
         return ParsedIntent("panel", (), "", 0.95, "open dashboard")
     if action == "run":
         return ParsedIntent("run", (), "", 0.95, "run one cycle")
-    if platform:
-        return ParsedIntent(platform, ("--prompt", raw), raw, 0.6,
-                            f"assumed {platform} skill")
+    if action == "draft":
+        prompt = _strip_lead(raw, drop_words=("draft", "generate", "write"))
+        return ParsedIntent("gemini", ("--prompt", prompt), prompt, 0.75,
+                            "Gemini draft")
+    # A platform name without a clear action is not a publish instruction.
     return None
 
 
@@ -98,8 +110,6 @@ def _strip_lead(text: str, drop_words: tuple[str, ...] = ()) -> str:
     must keep its first word even though "post" is also an action keyword.
     That is why these are full leading *phrases*, not a bag of words.
     """
-    import re
-
     result = " ".join(text.split())
     extra = "|".join(re.escape(w) for w in drop_words if w)
     patterns = [

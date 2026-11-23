@@ -10,8 +10,10 @@ entry points. Layer 3, when needed, may still ask a model for the caption only.
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Tuple
+from urllib.parse import urlsplit
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,19 @@ class Playbook:
     def validate(self) -> None:
         if not self.skill_id or not self.platform or not self.name:
             raise ValueError("skill_id, platform and name are required")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", self.skill_id):
+            raise ValueError(f"invalid skill_id: {self.skill_id!r}")
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", self.platform):
+            raise ValueError(f"invalid platform: {self.platform!r}")
+        if self.url:
+            try:
+                parts = urlsplit(self.url)
+            except Exception as exc:
+                raise ValueError(f"invalid playbook URL: {exc}") from exc
+            if parts.scheme not in ("http", "https") or not parts.hostname:
+                raise ValueError(f"unsupported playbook URL: {self.url!r}")
+            if parts.username or parts.password:
+                raise ValueError("playbook URL must not contain credentials")
         if self.mode not in ("contract", "direct"):
             raise ValueError(f"unknown playbook mode: {self.mode}")
         if self.risk_level not in ("low", "medium", "high"):

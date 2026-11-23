@@ -138,7 +138,7 @@ def build_probe_js(intent: str, platform: str = "") -> str:
         f"  for (let i = 0; i < words.length; i++) {{ "
         f"    if (text.includes(words[i])) {{ wordRank = i; break; }} "
         f"  }} "
-        f"  if (wordRank < 0) continue; "
+        f"  if (words.length && wordRank < 0) continue; "
         f"  const inViewport = !(r.bottom < 0 || r.right < 0 || "
         f"    r.top > window.innerHeight || r.left > window.innerWidth); "
         f"  if (!inViewport) continue; "

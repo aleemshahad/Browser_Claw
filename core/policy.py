@@ -46,15 +46,33 @@ an action; only this call can authorise a consequential one.
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import logging
 import os
+import secrets
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("BrowserClaw.policy")
+
+BASE = Path(__file__).resolve().parents[1]
+# Canonical operator controls. Every caller must use these exact files; local
+# copies let one entry point enforce a kill switch while another ignores it.
+DEFAULT_KILL_SWITCH_PATH = BASE / "KILL_SWITCH"
+DEFAULT_APPROVALS_PATH = BASE / "results" / "approvals.json"
+
+
+def action_fingerprint(payload: Optional[Dict[str, Any]]) -> str:
+    """Short content digest used to bind an approval to what was approved."""
+    try:
+        blob = json.dumps(payload or {}, sort_keys=True, default=str,
+                          ensure_ascii=False)
+    except Exception:
+        blob = str(payload)
+    return hashlib.sha256(blob.encode("utf-8", "replace")).hexdigest()[:12]
 
 # ---------------------------------------------------------------------------
 # Risk vocabulary
@@ -146,6 +164,7 @@ class PolicyDecision:
     risk: str
     step_id: Optional[int] = None
     detail: str = ""
+    approval_key: str = ""
 
     @property
     def allowed(self) -> bool:
@@ -167,6 +186,7 @@ class PolicyDecision:
             "risk": self.risk,
             "step_id": self.step_id,
             "detail": self.detail,
+            "approval_key": self.approval_key,
         }
 
 
@@ -285,7 +305,8 @@ class Policy:
     # ---- the gate -------------------------------------------------------
 
     def decide(self, action: str, step_id: Optional[int] = None,
-               detail: str = "") -> PolicyDecision:
+               detail: str = "", content_hash: str = "",
+               payload_hash: str = "", target: str = "") -> PolicyDecision:
         """Decide whether `action` may run. Pure: records no state, spends no budget.
 
         Kept free of side effects so it can be called speculatively -- by a
@@ -294,11 +315,14 @@ class Policy:
         """
         name = str(action or "").upper()
         risk = self.classify(name)
+        payload_hash = str(payload_hash or content_hash or "")
+        approval_target = str(target or detail or "")
 
-        def verdict(decision: str, reason: str, why: str = "") -> PolicyDecision:
+        def verdict(decision: str, reason: str, why: str = "",
+                    approval_key: str = "") -> PolicyDecision:
             return PolicyDecision(
                 decision=decision, reason=reason, action=name, risk=risk,
-                step_id=step_id, detail=why,
+                step_id=step_id, detail=why, approval_key=approval_key,
             )
 
         # The kill switch is checked before everything, including before the
@@ -320,8 +344,12 @@ class Policy:
             return verdict(ALLOW, "read_only")
 
         if self.dry_run:
-            # dry_run is not a policy failure. It is the documented, intended
-            # way to exercise everything up to the point of consequence.
+            # dry_run permits preparation only. A POST step that survived a
+            # compiler bug must still be refused here: the gate is the last
+            # line of defence, not a comment in a playbook.
+            if risk == CONSEQUENTIAL:
+                return verdict(DENY, REASON_DRY_RUN,
+                               "dry_run: consequential actions are blocked")
             return verdict(ALLOW, REASON_DRY_RUN, "dry_run: no live effect")
 
         if risk == REVERSIBLE:
@@ -347,24 +375,72 @@ class Policy:
                 DENY, REASON_LIMIT_REACHED,
                 f"{self._consequential_done} consequential action(s) already "
                 f"executed; the cap is {self.max_consequential_per_run}")
-        if self.requires_approval(CONSEQUENTIAL) and not self._has_approval(
-                name, step_id):
-            return verdict(NEEDS_APPROVAL, REASON_APPROVAL_REQUIRED,
-                           f"{name} is classified {CONSEQUENTIAL}")
-        return verdict(ALLOW, "consequential_allowed", name)
+        approval_key = ""
+        if self.requires_approval(CONSEQUENTIAL):
+            approval_key = self._has_approval(
+                name, step_id, target=approval_target,
+                content_hash=payload_hash)
+            if not approval_key:
+                return verdict(NEEDS_APPROVAL, REASON_APPROVAL_REQUIRED,
+                               f"{name} is classified {CONSEQUENTIAL}")
+        return verdict(ALLOW, "consequential_allowed", name,
+                       approval_key=approval_key)
 
     # ---- approvals ------------------------------------------------------
 
-    def _approval_key(self, action: str, step_id: Optional[int]) -> str:
-        # Keyed on the contract step id when there is one. Step ids are stable
-        # for a given flow, so an approval is bound to the specific step a human
-        # looked at rather than to an action name that could later be aimed at a
-        # different target.
-        return f"{str(action).upper()}#{step_id}" if step_id is not None \
-            else str(action).upper()
+    def _approval_key(self, action: str, step_id: Optional[int],
+                      target: str = "") -> str:
+        # Bound to step AND target. Step ids repeat across platforms, so a
+        # step-only key would let one approval publish on every account.
+        target_key = str(target or "").strip().lower()
+        return f"{str(action).upper()}#{step_id}#{target_key}"
 
-    def _has_approval(self, action: str, step_id: Optional[int]) -> bool:
-        return self._approval_key(action, step_id) in self._approvals
+    def _has_approval(self, action: str, step_id: Optional[int],
+                      target: str = "", content_hash: str = "") -> str:
+        """Return the matching approval key, or an empty string."""
+        key = self._approval_key(action, step_id, target)
+        record = self._approvals.get(key)
+        if not isinstance(record, dict):
+            return ""
+        if record.get("used"):
+            return ""
+        expires = record.get("expires_at")
+        if expires is not None:
+            try:
+                if float(expires) <= time.time():
+                    return ""
+            except (TypeError, ValueError):
+                return ""
+        expected = record.get("content_hash")
+        if expected and content_hash and str(expected) != str(content_hash):
+            return ""
+        recorded_target = str(record.get("target", "")).strip().lower()
+        if recorded_target and recorded_target != str(target or "").strip().lower():
+            return ""
+        return key
+
+    def _write_approvals(self, approvals: Dict[str, Dict[str, Any]]) -> None:
+        path = Path(self.approvals_path) if self.approvals_path else None
+        if path is None:
+            self._approvals = approvals
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        with tmp.open("w", encoding="utf-8") as handle:
+            handle.write(json.dumps(approvals, indent=2))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(str(tmp), str(path))
+        self._approvals = approvals
+
+    def _drop_approval(self, key: str) -> None:
+        """Consume an approval atomically so it can never authorise twice."""
+        approvals = self._load_approvals()
+        if key not in approvals:
+            return
+        approvals.pop(key, None)
+        self._write_approvals(approvals)
+        logger.warning("Approval %s consumed; it is no longer valid", key)
 
     def _load_approvals(self) -> Dict[str, Dict[str, Any]]:
         if not self.approvals_path or not Path(self.approvals_path).is_file():
@@ -379,45 +455,44 @@ class Policy:
         return data if isinstance(data, dict) else {}
 
     def approve(self, action: str, step_id: Optional[int] = None,
-                approver: str = "operator", note: str = "") -> str:
+                approver: str = "operator", note: str = "",
+                target: str = "", content_hash: str = "",
+                ttl_sec: float = 0.0) -> str:
         """Record a human approval for exactly one action (and step, if given).
 
         Returns the key that was written. Deliberately narrow: there is no
         "approve everything" and no wildcard, because a blanket approval is
         indistinguishable from having no approval at all.
         """
-        key = self._approval_key(action, step_id)
+        target = str(target or "").strip().lower()
+        key = self._approval_key(action, step_id, target)
         approvals = self._load_approvals()
-        approvals[key] = {
+        record = {
             "action": str(action).upper(),
             "step_id": step_id,
+            "target": target,
+            "content_hash": str(content_hash or ""),
+            "nonce": secrets.token_hex(8),
+            "used": False,
             "approver": approver,
             "note": note,
             "approved_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
-        path = Path(self.approvals_path) if self.approvals_path else None
-        if path is None:
-            self._approvals = approvals
-            return key
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # Atomic: an operator's approval must not be lost to a crash mid-write,
-        # and must not leave a half-file that fails to parse on the next run.
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(approvals, indent=2), encoding="utf-8")
-        os.replace(str(tmp), str(path))
-        self._approvals = approvals
+        if ttl_sec and ttl_sec > 0:
+            record["expires_at"] = time.time() + float(ttl_sec)
+        approvals[key] = record
+        self._write_approvals(approvals)
         logger.info("Approval recorded for %s by %s", key, approver)
         return key
 
-    def revoke(self, action: str, step_id: Optional[int] = None) -> bool:
-        key = self._approval_key(action, step_id)
+    def revoke(self, action: str, step_id: Optional[int] = None,
+               target: str = "") -> bool:
+        key = self._approval_key(action, step_id, target)
         approvals = self._load_approvals()
         if key not in approvals:
             return False
         approvals.pop(key)
-        path = Path(self.approvals_path)
-        path.write_text(json.dumps(approvals, indent=2), encoding="utf-8")
-        self._approvals = approvals
+        self._write_approvals(approvals)
         logger.info("Approval revoked for %s", key)
         return True
 
@@ -449,9 +524,14 @@ class Policy:
                          decision.detail or decision.reason)
 
     def consume(self, decision: PolicyDecision) -> None:
-        """Spend one unit of the allowance for an action that actually ran."""
-        if decision.allowed:
-            self._consequential_done += 1
+        """Spend one unit of allowance and destroy the approval it used."""
+        if not decision.allowed:
+            return
+        if decision.risk != CONSEQUENTIAL or self.dry_run:
+            return
+        self._consequential_done += 1
+        if decision.approval_key:
+            self._drop_approval(decision.approval_key)
 
     @property
     def consequential_done(self) -> int:
@@ -607,10 +687,8 @@ def policy_from_control(control: Dict[str, Any],
     fields = validate_policy_block(raw)
 
     policy = Policy(
-        approvals_path=Path(approvals_path) if approvals_path else None,
-        kill_switch=(
-            KillSwitch(Path(kill_switch_path)) if kill_switch_path else None
-        ),
+        approvals_path=Path(approvals_path or DEFAULT_APPROVALS_PATH),
+        kill_switch=KillSwitch(Path(kill_switch_path or DEFAULT_KILL_SWITCH_PATH)),
         **fields,
     )
     policy._approvals = policy._load_approvals()

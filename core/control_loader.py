@@ -5,6 +5,7 @@ the environment variable named in discord.webhook_env, and merges browser paths
 so ChromeManager can read them directly.
 """
 
+import copy
 import json
 import logging
 import os
@@ -44,7 +45,7 @@ _DEFAULTS: Dict[str, Any] = {
         "dry_run": True,
     },
     "browser": {
-        "chrome_profile_path": r"E:\Social_media_Automation\chrome_profile",
+        "chrome_profile_path": "",
         "debugger_port": 9222,
         "attach_first": True,
     },
@@ -95,18 +96,21 @@ def load_browserclaw_control(config_path: Optional[Path] = None) -> Dict[str, An
                 break
         if config_path is None:
             logger.info("browserclaw_control.json not found — running with defaults")
-            return dict(_DEFAULTS)
+            return copy.deepcopy(_DEFAULTS)
 
     try:
-        raw = json.loads(config_path.read_text(encoding="utf-8"))
+        raw = json.loads(config_path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         logger.warning("browserclaw_control.json not found at %s — using defaults", config_path)
-        return dict(_DEFAULTS)
-    except json.JSONDecodeError as exc:
-        logger.error("browserclaw_control.json parse error: %s", exc)
-        return dict(_DEFAULTS)
+        return copy.deepcopy(_DEFAULTS)
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        # Fail closed: a config that cannot be parsed must not be replaced by
+        # defaults that silently drop the operator's safety settings.
+        raise ValueError(f"browserclaw_control.json is unreadable: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ValueError("browserclaw_control.json must contain a JSON object")
 
-    merged = _deep_merge(_DEFAULTS, raw)
+    merged = _deep_merge(copy.deepcopy(_DEFAULTS), raw)
     validated = _validate(merged)
     return validated
 
@@ -126,13 +130,20 @@ def _validate(cfg: Dict[str, Any]) -> Dict[str, Any]:
         valid_modules[key] = bool(val)
     cfg["active_modules"] = valid_modules
 
-    # browser.chrome_profile_path must exist or be writable on first access
+    # Browser profiles are only created for valid absolute paths on this host.
+    # A Windows drive letter on Linux would otherwise create a literal
+    # "E:\..." directory in the current working directory.
     profile = cfg.get("browser", {}).get("chrome_profile_path", "")
     if profile:
-        try:
-            os.makedirs(profile, exist_ok=True)
-        except OSError as exc:
-            logger.warning("Cannot create profile dir %s: %s", profile, exc)
+        resolved = Path(str(profile)).expanduser()
+        cfg["browser"]["chrome_profile_path"] = str(resolved)
+        if resolved.is_absolute():
+            try:
+                resolved.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                logger.warning("Cannot create profile dir %s: %s", resolved, exc)
+        else:
+            logger.warning("Ignoring non-absolute Chrome profile path: %s", profile)
 
     # runtime.tick_seconds must be positive
     tick = cfg.get("runtime", {}).get("tick_seconds", 10)

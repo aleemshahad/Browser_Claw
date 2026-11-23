@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "browserclaw"
-version = "1.0.0"
+version = "1.0.1"
 description = "Environment-aware browser automation with deterministic skills and a slash-command CLI"
 requires-python = ">=3.10"
 dependencies = [
@@ -17,6 +17,11 @@ browserclaw = "cli.app:main"
 
 [tool.setuptools]
 packages = [
-  "agent", "bridge", "browser", "cli", "core", "core.knowledge", "panel",
+  "agent", "bridge", "browser", "cli", "core", "core.knowledge", "data", "panel",
   "schema", "skills", "skills.platform_skills", "web",
 ]
+
+
+[tool.setuptools.package-data]
+web = ["static/*"]
+data = ["*.png"]

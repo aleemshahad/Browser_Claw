@@ -47,7 +47,7 @@ PLAYBOOK = Playbook(
             timeout_sec=25.0,
             note="No claim of success without visible place cards.",
         ),
-        PlaybookStep(action="EXTRACT", js=PLACES_JS, text_key="places_json"),
-        PlaybookStep(action="SCREENSHOT", text_key="screenshot_path"),
+        PlaybookStep(action="EXTRACT", js=PLACES_JS, text_key="places.json"),
+        PlaybookStep(action="SCREENSHOT", text_key="screenshot.png"),
     ),
 )

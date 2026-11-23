@@ -1,13 +1,11 @@
-"""Compatibility shim: canonical implementation is ``core.browser``."""
+"""Compatibility shim: the canonical implementation lives in ``core.browser``.
 
-from core.browser import *  # noqa: F401,F403
-from core.browser import (  # noqa: F401
-    CDPEngine,
-    CDPSession,
-    cdp_base_url,
-    close_tab,
-    configured_port,
-    find_page_target,
-    list_page_targets,
-    open_tab,
-)
+Aliasing the module instead of copying names keeps monkeypatches and reloads on
+one object, so old imports see exactly the same state as the live engine.
+"""
+
+import sys
+
+from core import browser as _canonical
+
+sys.modules[__name__] = _canonical
